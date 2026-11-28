@@ -17,7 +17,7 @@ Since this was made just for fun as a hobby experiment, **everyone is more than 
 ## Features
 
 * **Standalone Launcher (`Project Glitterstar.exe`):** Launches directly into the built-in menu with custom branding and icon.
-* **Internal Resolution Upscaling:** Supports native resolution as well as **1080p, 1440p, and 4K** internal rendering.
+  **Display & Window Scaling:** Supports window/output scaling presets for **1080p, 1440p, and 4K** *(note: true internal 3D PICA200 resolution upscaling is not implemented yet, so the game still renders at native 3DS resolution)*.
 * **Custom Controller Support (PS5 DualSense / XInput):**
   * **L2 / R2:** Mapped to 3DS `L` and `R` shoulder buttons.
   * **Right Analog Stick:** Moves the touchscreen crosshair cursor.
@@ -33,6 +33,7 @@ Since this was made just for fun as a hobby experiment, **everyone is more than 
 * **Sticker Peeling Glitch:** When grabbing and peeling stickers off walls (`A` button), background textures temporarily turn solid cyan/green and the framerate briefly spikes until the peel animation completes.
 * **Pale "Thing" Stickers:** Certain Thing stickers (such as the Scissors) appear slightly washed-out on the bottom touchscreen.
 * **Platform Support:** Currently tested and built for **Windows** only.
+* **Native 3D Resolution:** True internal PICA200 resolution upscaling is not implemented yet — the resolution options currently only scale the output window.
 
 ---
 
