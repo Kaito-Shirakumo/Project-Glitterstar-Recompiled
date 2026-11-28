@@ -1,0 +1,6 @@
+Project Glitterstar mods for Paper Mario: Sticker Star (LayeredFS)
+
+Place each mod in a folder here with the mod RomFS inside it:
+    mods/Mod name/romfs/a/0/...
+
+Enable or disable mods in the in-game MODS menu, then restart the game. Files in mods replace matching files in the CCI without modifying the CCI. Code mods (exefs/code.bin, .ips) are not supported.
