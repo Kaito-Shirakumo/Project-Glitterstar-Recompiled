@@ -50,3 +50,4 @@ Since this was made just for fun as a hobby experiment, **everyone is more than 
 
 * **XY Project:** Huge thanks and full credit to the creators of the original **XY Project** 3DS static recompilation framework, which made this experiment possible in the first place.
 * **OpenAI Codex:** Used as an AI coding assistant to adapt the codebase, debug runtime logs, and build the launcher.
+* 
