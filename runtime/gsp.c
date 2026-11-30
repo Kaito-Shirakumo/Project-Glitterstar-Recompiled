@@ -319,6 +319,34 @@ static void display_transfer(uint32_t in, uint32_t out, uint32_t in_dim, uint32_
       if (r & 1) return; }                           /* a GPU escreve a memória da tela quando terminar o quadro */
     pica_gpu_flush(in, (uint32_t)(iw * ih * ibpp));
     pica_gpu_will_write(out, (uint32_t)(ow * oh * obpp));
+<<<<<<< Updated upstream
+=======
+    /* RGBA8 captures are later sampled as textures, including their alpha.
+     * For an overlapping reduction, finish reading the source before publishing
+     * the smaller tiled image. Morton order is not scanline order. */
+    if (in_fmt == 0 && out_fmt == 0 && out_tiled && !(ow & 7) && !(oh & 7) &&
+        ow && oh && scale <= 2 && (ow << (scale != 0)) <= iw && (oh << (scale == 2)) <= ih) {
+        size_t len = (size_t)ow * oh * 4;
+        int alias = (uint64_t)out < (uint64_t)in + (size_t)iw * ih * 4 && (uint64_t)in < (uint64_t)out + len;
+        uint8_t *dst = alias ? malloc(len) : g_mem + out;
+        if (!dst) return;
+        int nx = scale ? 2 : 1, ny = scale == 2 ? 2 : 1;
+        for (int y = 0; y < oh; y++) for (int x = 0; x < ow; x++) {
+            unsigned sum[4] = {0};
+            for (int dy = 0; dy < ny; dy++) for (int dx = 0; dx < nx; dx++) {
+                int sx = x * nx + dx, sy = y * ny + dy;
+                if (flip) sy = ih - 1 - sy;
+                size_t pixel = linear_in ? (size_t)sy * iw + sx :
+                    (size_t)(sy & ~7) * iw + (sx & ~7) * 8 + morton(sx & 7, sy & 7);
+                const uint8_t *src = g_mem + in + pixel * 4;
+                for (int k = 0; k < 4; k++) sum[k] += src[k];
+            }
+            size_t pixel = (size_t)(y & ~7) * ow + (x & ~7) * 8 + morton(x & 7, y & 7);
+            for (int k = 0; k < 4; k++) dst[pixel * 4 + k] = (uint8_t)(sum[k] / (nx * ny));
+        }
+        if (alias) { memcpy(g_mem + out, dst, len); free(dst); }
+    } else
+>>>>>>> Stashed changes
     for (int y = 0; y < oh && y < ih; y++)
         for (int x = 0; x < ow && x < iw; x++) {
             int sx = scale ? x * 2 : x, sy = scale == 2 ? y * 2 : y;
@@ -348,6 +376,11 @@ static void texture_copy(uint32_t in, uint32_t out, uint32_t size, uint32_t in_g
     uint32_t iw = (in_gap_w & 0xFFFF) * 16, ig = (in_gap_w >> 16) * 16;
     uint32_t ow = (out_gap_w & 0xFFFF) * 16, og = (out_gap_w >> 16) * 16;
     uint32_t ispan = iw ? (size + iw - 1) / iw * (iw + ig) : size, ospan = ow ? (size + ow - 1) / ow * (ow + og) : size;
+<<<<<<< Updated upstream
+=======
+    { extern int pica_gpu_texture_copy(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);
+      if (pica_gpu_texture_copy(in, out, size, in_gap_w, out_gap_w)) return; }
+>>>>>>> Stashed changes
     pica_gpu_flush(in, ispan);
     pica_gpu_will_write(out, ospan);
     if (!iw || !ow) { memmove(g_mem + out, g_mem + in, size); pica_gpu_written(out, ospan); return; }

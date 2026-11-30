@@ -597,7 +597,11 @@ static void menu_build(int W, int H) {
             }
             mu_text(c, FM_ITEM, 46 * s, ML, y, sel ? g_tema.text : mu_rgba(g_tema.dim, 220), 3 * s, t);
             hit_add(ids[k], ML - 40 * s, y - 56 * s, 720 * s, 80 * s);
+<<<<<<< Updated upstream
         }
+=======
+        }
+>>>>>>> Stashed changes
     } else if (g_menu_page == 4) {
         int rows[AC_N + 4], n = ctl_rows(rows); char buf[96];
         mu_text(c, FM_PEQ, 28 * s, ML, 515 * s, g_tema.accent, 7 * s, TR("CONTROLES", "CONTROLS", "CONTROLES", "操作設定"));

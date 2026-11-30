@@ -486,26 +486,48 @@ static Img *down_tmp(int i, int w, int h) {
     rp_end(); to_general(im->img, 1, 0);
     return im;
 }
+<<<<<<< Updated upstream
 static void blit_lin(VkImage src, int sx, int sy, int sw, int sh, VkImage dst, int dw, int dh) {
     VkImageBlit b; memset(&b, 0, sizeof b);
     b.srcSubresource.aspectMask = b.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT; b.srcSubresource.layerCount = b.dstSubresource.layerCount = 1;
     b.srcOffsets[0] = (VkOffset3D){ sx, sy, 0 }; b.srcOffsets[1] = (VkOffset3D){ sx + sw, sy + sh, 1 };
+=======
+/* Reversed source Y offsets are Vulkan's image-blit vertical mirror. */
+static void blit_lin(VkImage src, int sx, int sy, int sw, int sh, VkImage dst, int dw, int dh, int flip) {
+    VkImageBlit b; memset(&b, 0, sizeof b);
+    b.srcSubresource.aspectMask = b.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT; b.srcSubresource.layerCount = b.dstSubresource.layerCount = 1;
+    b.srcOffsets[0] = (VkOffset3D){ sx, flip ? sy + sh : sy, 0 };
+    b.srcOffsets[1] = (VkOffset3D){ sx + sw, flip ? sy : sy + sh, 1 };
+>>>>>>> Stashed changes
     b.dstOffsets[1] = (VkOffset3D){ dw, dh, 1 };
     vkCmdBlitImage(cur()->cb, src, VK_IMAGE_LAYOUT_GENERAL, dst, VK_IMAGE_LAYOUT_GENERAL, 1, &b, VK_FILTER_LINEAR);
     barrier();
 }
 /* reduz na placa a região (sx, sy, sw x sh) da superfície para W x H: metades sucessivas (cada uma com filtro
  * linear = média de 2x2) e o último passo direto; devolve a imagem com o resultado em (0,0) ou NULL */
+<<<<<<< Updated upstream
 static Img *reduzir(VkImage src, int sx, int sy, int sw, int sh, int W, int H) {
+=======
+static Img *reduzir(VkImage src, int sx, int sy, int sw, int sh, int W, int H, int flip) {
+>>>>>>> Stashed changes
     int k = 0; Img *t = NULL;
     while (sw > 2 * W && sh > 2 * H) {
         int nw = sw / 2, nh = sh / 2;
         Img *n = down_tmp(k, nw, nh); if (!n) return NULL;
+<<<<<<< Updated upstream
         barrier(); blit_lin(src, sx, sy, sw, sh, n->img, nw, nh);
         src = n->img; sx = sy = 0; sw = nw; sh = nh; t = n; k ^= 1;
     }
     Img *f = down_tmp(2, W, H); if (!f) return NULL;
     (void)t; barrier(); blit_lin(src, sx, sy, sw, sh, f->img, W, H);
+=======
+        barrier(); blit_lin(src, sx, sy, sw, sh, n->img, nw, nh, flip);
+        src = n->img; sx = sy = 0; sw = nw; sh = nh; t = n; k ^= 1;
+        flip = 0;
+    }
+    Img *f = down_tmp(2, W, H); if (!f) return NULL;
+    (void)t; barrier(); blit_lin(src, sx, sy, sw, sh, f->img, W, H, flip);
+>>>>>>> Stashed changes
     return f;
 }
 /* cópia imagem -> buffer da CPU (região inteira, na escala da superfície); espera a placa */
@@ -624,7 +646,11 @@ static int surf_sc(int w, int h) {
     while (sc > 4 && (double)w * h * sc * sc > lim * 1.01) sc--;
     return sc;
 }
+<<<<<<< Updated upstream
 static Surf *surf_get(uint32_t addr, int w, int h, int fmt, int depth) {
+=======
+static Surf *surf_get_ex(uint32_t addr, int w, int h, int fmt, int depth, int upload) {
+>>>>>>> Stashed changes
     uint32_t size = (uint32_t)(w * h * (depth ? dbpp(fmt) : cbpp(fmt)));
     Surf *hit = NULL;
     for (int i = 0; i < NSURF; i++) {
@@ -648,10 +674,20 @@ static Surf *surf_get(uint32_t addr, int w, int h, int fmt, int depth) {
         rp_end(); to_general(hit->im.img, 1, depth);
         hit->valid = 0;
     }
+<<<<<<< Updated upstream
     if (!hit->valid) surf_upload(hit);
     hit->used = ++g_surf_clock;
     return hit;
 }
+=======
+    if (!hit->valid && upload) surf_upload(hit);
+    hit->used = ++g_surf_clock;
+    return hit;
+}
+static Surf *surf_get(uint32_t addr, int w, int h, int fmt, int depth) {
+    return surf_get_ex(addr, w, h, fmt, depth, 1);
+}
+>>>>>>> Stashed changes
 static void clr_valor(const Surf *s, uint32_t value, VkClearValue *cv) {
     memset(cv, 0, sizeof *cv);
     if (!s->depth) {
@@ -732,6 +768,34 @@ void pica_vk_written(uint32_t a, uint32_t len) {             /* (só marca: como
     }
     tex_invalidate_range(a, len);
 }
+<<<<<<< Updated upstream
+=======
+/* Contiguous full-surface TextureCopy: keep the scene target at its internal
+ * scale and clone it directly for the following composition pass. */
+int pica_vk_texture_copy(uint32_t in, uint32_t out, uint32_t size, uint32_t in_gap_w, uint32_t out_gap_w) {
+    if (g_vk_state <= 0 || (in_gap_w >> 16) || (out_gap_w >> 16) || !size || in == out || !g_blit_c) return 0;
+    int c = ctx_enter(); if (!c) return 0;
+    Surf *s = NULL;
+    for (int i = 0; i < NSURF; i++)
+        if (g_surf[i].alive && !g_surf[i].depth && g_surf[i].valid && g_surf[i].addr == in && g_surf[i].size == size) { s = &g_surf[i]; break; }
+    if (!s) { ctx_leave(c); return 0; }
+    s->used = ++g_surf_clock;
+    Surf *d = surf_get(out, s->w, s->h, s->fmt, 0);
+    if (!d || d == s || d->sc != s->sc) { ctx_leave(c); return 0; }
+    rp_end(); clr_flush(s); d->clr_pend = 0;
+    int W = s->w * s->sc, H = s->h * s->sc;
+    VkImageBlit b; memset(&b, 0, sizeof b);
+    b.srcSubresource.aspectMask = b.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    b.srcSubresource.layerCount = b.dstSubresource.layerCount = 1;
+    b.srcOffsets[1] = (VkOffset3D){ W, H, 1 }; b.dstOffsets[1] = (VkOffset3D){ W, H, 1 };
+    vkCmdBlitImage(cur()->cb, s->im.img, VK_IMAGE_LAYOUT_GENERAL, d->im.img, VK_IMAGE_LAYOUT_GENERAL, 1, &b, VK_FILTER_NEAREST);
+    barrier();
+    d->valid = 1; d->dirty = 1; d->ver++;
+    tex_invalidate_range(out, size);
+    ctx_leave(c);
+    return 1;
+}
+>>>>>>> Stashed changes
 int pica_vk_fill(uint32_t start, uint32_t end, uint32_t value, int width) {
     if (g_vk_state <= 0) return 0;
     int c = ctx_enter(); if (!c) return 0;
@@ -1602,7 +1666,11 @@ void pica_vk_list_end(void) {
  * hora, se alguém precisar daquela memória antes). Uma leitura em escala serve às duas saídas: a imagem
  * grande da janela e a memória da tela (reduzida na CPU). */
 #define NPEND 16
+<<<<<<< Updated upstream
 typedef struct { uint32_t out, len; int w, h, sc, out_fmt, hd, mem; Buf buf; unsigned long serial; } Pend;
+=======
+typedef struct { uint32_t out, len; int w, h, sc, out_fmt, hd, mem, flip; Buf buf; unsigned long serial; } Pend;
+>>>>>>> Stashed changes
 static Pend g_pend[NPEND]; static int g_pend_head, g_pend_n;
 static void pend_finish_oldest(void) {
     Pend *p = &g_pend[g_pend_head];
@@ -1612,13 +1680,28 @@ static void pend_finish_oldest(void) {
     { static int dm = -1, nn; if (dm < 0) dm = ENVC("VK_DUMP") != NULL;
       if (dm && nn < 40 && p->h == 400) { char fn[64]; snprintf(fn, sizeof fn, "vkdump_%02d.ppm", nn++); FILE *fp = fopen(fn, "wb");
           if (fp) { fprintf(fp, "P6 %d %d 255\n", W, H); for (int i = 0; i < W * H; i++) fwrite(m + (size_t)i * 4, 1, 3, fp); fclose(fp); } } }
+<<<<<<< Updated upstream
     if (p->hd) { uint32_t *px = malloc((size_t)W * H * 4); memcpy(px, m, (size_t)W * H * 4); pica_hd_store(p->out, px, W, H); }
+=======
+    if (p->hd) {
+        uint32_t *px = malloc((size_t)W * H * 4); memcpy(px, m, (size_t)W * H * 4);
+        /* Fallback for adapters that cannot mirror blits: keep HD and guest
+         * memory in the exact same orientation. */
+        if (p->flip) for (int y = 0; y < H / 2; y++)
+            for (int x = 0; x < W; x++) { uint32_t v = px[(size_t)y * W + x]; px[(size_t)y * W + x] = px[(size_t)(H - 1 - y) * W + x]; px[(size_t)(H - 1 - y) * W + x] = v; }
+        pica_hd_store(p->out, px, W, H);
+    }
+>>>>>>> Stashed changes
     if (p->mem) {
         uint32_t bpp = p->out_fmt == 0 ? 4 : p->out_fmt == 1 ? 3 : 2;
         int k = p->sc, c = p->sc / 2;
         plat_touch(g_mem + p->out, p->len);
         for (int y = 0; y < p->h; y++) {
+<<<<<<< Updated upstream
             const uint8_t *row = m + (size_t)((p->h - 1 - y) * k + c) * W * 4;
+=======
+            const uint8_t *row = m + (size_t)((p->flip ? y : p->h - 1 - y) * k + c) * W * 4;
+>>>>>>> Stashed changes
             uint8_t *d = g_mem + p->out + (size_t)y * p->w * bpp;
             for (int x = 0; x < p->w; x++, d += bpp) {
                 const uint8_t *q = row + (size_t)(x * k + c) * 4;
@@ -1678,10 +1761,17 @@ void pica_vk_finish_hd(void) {
     ctx_leave(c);
 }
 int pica_vk_transfer(uint32_t in, int iw, int ih, uint32_t out, int ow, int oh, uint32_t flags, int in_fmt, int out_fmt) {
+<<<<<<< Updated upstream
     (void)ih;
     if (g_vk_state <= 0) return 0;
     static int off = -1; if (off < 0) off = ENVC("GL_LEITURA_SINCRONA") != NULL;
     if (flags & 0x03000023) return 0;
+=======
+    if (g_vk_state <= 0) return 0;
+    static int off = -1; if (off < 0) off = ENVC("GL_LEITURA_SINCRONA") != NULL;
+    int scale = (flags >> 24) & 3;
+    if (scale == 3 || (flags & ~0x03007023u)) return 0;
+>>>>>>> Stashed changes
     if (in_fmt != 0 || out_fmt > 4) return 0;
     int c = ctx_enter(); if (!c) return 0;
     Surf *s = NULL; int sy0 = 0;
@@ -1692,9 +1782,33 @@ int pica_vk_transfer(uint32_t in, int iw, int ih, uint32_t out, int ow, int oh, 
         if (off2 % trow) continue;
         sy0 = (int)(off2 / trow) * 8; s = q;
     }
+<<<<<<< Updated upstream
     if (!s || ow > s->w || sy0 + oh > s->h) { ctx_leave(c); return 0; }
     if (g_pend_n) pend_poll(0);
     uint32_t len = (uint32_t)ow * oh * (out_fmt == 0 ? 4 : out_fmt == 1 ? 3 : 2);
+=======
+    int sw = iw, sh = ih;
+    if (!s || sw > s->w || sy0 + sh > s->h || (!scale && (sw != ow || sh != oh))) { ctx_leave(c); return 0; }
+    if (g_pend_n) pend_poll(0);
+    uint32_t len = (uint32_t)ow * oh * (out_fmt == 0 ? 4 : out_fmt == 1 ? 3 : 2);
+    extern int gsp_is_top_fb(uint32_t);
+    int screen = gsp_is_top_fb(out) || (out >= 0x1f000000u && ow == 240 && (oh == 400 || oh == 320));
+    if (!screen) {
+        int ssc = s->sc, sy = (s->h - sy0 - sh) * ssc;
+        int aliased = overlap(in, (uint32_t)sw * sh * cbpp(in_fmt), out, len);
+        Img *stage = NULL;
+        if (aliased) { rp_end(); clr_flush(s); cur(); stage = reduzir(s->im.img, 0, sy, sw * ssc, sh * ssc, ow * ssc, oh * ssc, flags & 1); }
+        Surf *d = surf_get_ex(out, ow, oh, out_fmt, 0, 0);
+        if (!d || (!aliased && d == s) || d->sc != ssc || (aliased && !stage)) { ctx_leave(c); return 0; }
+        rp_end(); clr_flush(s); cur(); ts_mark(Et_OUTRO);
+        blit_lin(stage ? stage->img : s->im.img, 0, stage ? 0 : sy, stage ? ow * ssc : sw * ssc, stage ? oh * ssc : sh * ssc,
+                 d->im.img, ow * d->sc, oh * d->sc, stage ? 0 : flags & 1);
+        d->clr_pend = 0; d->valid = 1; d->dirty = 1; d->ver++;
+        tex_invalidate_range(out, len);
+        ctx_leave(c);
+        return 1;
+    }
+>>>>>>> Stashed changes
     int hd = s->sc > 1, mem = !off && !any_overlap(out, len, 0);
     if (!hd && !mem) { ctx_leave(c); return 0; }
     if (mem) pend_resolve_range(out, len);
@@ -1703,22 +1817,44 @@ int pica_vk_transfer(uint32_t in, int iw, int ih, uint32_t out, int ow, int oh, 
     memset(p, 0, sizeof *p);
     int osc = s->sc;                                      /* escala da imagem que volta: a da janela, se for menor */
     if (hd && g_blit_lin) { int need = oh == 400 ? g_hd_need_top : g_hd_need_bot; if (need > 0 && need < osc) osc = need; }   /* (1 = tela escondida ou pequena) */
+<<<<<<< Updated upstream
     p->out = out; p->len = len; p->w = ow; p->h = oh; p->sc = osc; p->out_fmt = out_fmt; p->hd = hd; p->mem = mem;
+=======
+    int flip = flags & 1, gpu_flip = flip && g_blit_c;
+    p->out = out; p->len = len; p->w = ow; p->h = oh; p->sc = osc; p->out_fmt = out_fmt; p->hd = hd; p->mem = mem; p->flip = flip && !gpu_flip;
+>>>>>>> Stashed changes
     int W = ow * osc, H = oh * osc;
     if (!rb_get(&p->buf, (VkDeviceSize)W * H * 4)) { ctx_leave(c); return 0; }
     rp_end();
     VkBufferImageCopy r; memset(&r, 0, sizeof r);
     r.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT; r.imageSubresource.layerCount = 1;
+<<<<<<< Updated upstream
     r.imageOffset.y = (s->h - sy0 - oh) * s->sc;          /* (linha 0 da imagem = linha de baixo da tela, como no OpenGL) */
+=======
+    r.imageOffset.y = (s->h - sy0 - sh) * s->sc;          /* (linha 0 da imagem = linha de baixo da tela, como no OpenGL) */
+>>>>>>> Stashed changes
     r.imageExtent.width = (uint32_t)W; r.imageExtent.height = (uint32_t)H; r.imageExtent.depth = 1;
     clr_flush(s);
     VkImage from = s->im.img;
     cur(); ts_mark(Et_OUTRO);
+<<<<<<< Updated upstream
     if (osc < s->sc) {
         Img *red = reduzir(s->im.img, 0, r.imageOffset.y, ow * s->sc, oh * s->sc, W, H);
         if (red) { from = red->img; r.imageOffset.y = 0; }
         else { osc = p->sc = s->sc; W = ow * osc; H = oh * osc; r.imageExtent.width = (uint32_t)W; r.imageExtent.height = (uint32_t)H;
                rb_put(&p->buf); if (!rb_get(&p->buf, (VkDeviceSize)W * H * 4)) { ctx_leave(c); return 0; } }
+=======
+    if (osc < s->sc || sw != ow || sh != oh) {
+        Img *red = reduzir(s->im.img, 0, r.imageOffset.y, sw * s->sc, sh * s->sc, W, H, gpu_flip);
+        if (red) { from = red->img; r.imageOffset.y = 0; }
+        else { osc = p->sc = s->sc; W = ow * osc; H = oh * osc; r.imageExtent.width = (uint32_t)W; r.imageExtent.height = (uint32_t)H;
+               rb_put(&p->buf); if (!rb_get(&p->buf, (VkDeviceSize)W * H * 4)) { ctx_leave(c); return 0; }
+               if (gpu_flip) p->flip = 1; }
+    } else if (gpu_flip) {
+        Img *mir = down_tmp(2, W, H);
+        if (mir) { blit_lin(s->im.img, 0, r.imageOffset.y, W, H, mir->img, W, H, 1); from = mir->img; r.imageOffset.y = 0; }
+        else p->flip = 1;
+>>>>>>> Stashed changes
     }
     vkCmdCopyImageToBuffer(cur()->cb, from, VK_IMAGE_LAYOUT_GENERAL, p->buf.b, 1, &r);
     barrier(); ts_mark(Et_COPIA);
