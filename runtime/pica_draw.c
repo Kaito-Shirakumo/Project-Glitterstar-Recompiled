@@ -1511,6 +1511,7 @@ long g_interp_stats[4];                                         /* feitos, sem q
 int interp_replay(float t, int (*op_cb)(int kind, const uint32_t p[8])) {
     float mov = 0;
     if (!interp_match(&mov)) { g_interp_stats[g_ifr[g_icur ^ 1].nops ? 2 : 1]++; return 0; }
+    if (!op_cb) return 1;   /* matched composition; window will receive a GPU blend */
     IFrame *C = &g_ifr[g_icur], *P = &g_ifr[g_icur ^ 1];
     static uint32_t saved[0x300]; memcpy(saved, g_regs, sizeof saved);
     int was = g_irec; g_irec = 0;

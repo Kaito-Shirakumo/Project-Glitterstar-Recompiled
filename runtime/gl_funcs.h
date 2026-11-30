@@ -118,6 +118,9 @@ typedef ptrdiff_t GLsizeiptr, GLintptr;
 #define GL_DRAW_FRAMEBUFFER 0x8CA9
 #define GL_SYNC_GPU_COMMANDS_COMPLETE 0x9117
 #define GL_ALREADY_SIGNALED 0x911A
+#define GL_TIME_ELAPSED 0x88BF
+#define GL_QUERY_RESULT 0x8866
+#define GL_QUERY_RESULT_AVAILABLE 0x8867
 #define GL_CONDITION_SATISFIED 0x911C
 #define GL_SYNC_FLUSH_COMMANDS_BIT 0x00000001
 typedef struct __GLsync *GLsync;
@@ -197,6 +200,10 @@ typedef uint64_t GLuint64;
     X(void, glReadBuffer, (GLenum)) \
     X(void *, glMapBufferRange, (GLenum, GLintptr, GLsizeiptr, GLbitfield)) \
     X(GLboolean, glUnmapBuffer, (GLenum)) \
+    X(void, glGenQueries, (GLsizei, GLuint *)) \
+    X(void, glBeginQuery, (GLenum, GLuint)) \
+    X(void, glEndQuery, (GLenum)) \
+    X(void, glGetQueryObjectuiv, (GLuint, GLenum, GLuint *)) \
     X(GLsync, glFenceSync, (GLenum, GLbitfield)) \
     X(GLenum, glClientWaitSync, (GLsync, GLbitfield, GLuint64)) \
     X(void, glDeleteSync, (GLsync)) \

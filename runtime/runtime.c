@@ -84,6 +84,56 @@ void probe(Ctx *c, uint32_t addr) {
 }
 
 void k_tick(void);
+/* The local file is also the launcher's incremental-rebuild input. Keep its
+ * existing entries when resuming a game with the same executable. */
+static uint32_t *discoveries;
+static size_t discovery_count, discovery_capacity;
+static int remember_target(uint32_t addr) {
+    size_t lo = 0, hi = discovery_count;
+    while (lo < hi) {
+        size_t mid = lo + (hi - lo) / 2;
+        if (discoveries[mid] < addr) lo = mid + 1; else hi = mid;
+    }
+    if (lo < discovery_count && discoveries[lo] == addr) return 0;
+    if (discovery_count == discovery_capacity) {
+        size_t cap = discovery_capacity ? discovery_capacity * 2 : 256;
+        uint32_t *p = realloc(discoveries, cap * sizeof(*p));
+        if (!p) return -1;
+        discoveries = p;
+        discovery_capacity = cap;
+    }
+    memmove(discoveries + lo + 1, discoveries + lo, (discovery_count - lo) * sizeof(*discoveries));
+    discoveries[lo] = addr;
+    discovery_count++;
+    return 1;
+}
+
+static void record_indirect(uint32_t addr, uint32_t lr) {
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    static int loaded;
+    pthread_mutex_lock(&lock);
+    if (!loaded) {
+        FILE *f = fopen("extra_funcs.txt", "r");
+        if (f) {
+            char line[128];
+            while (fgets(line, sizeof line, f)) {
+                uint32_t a;
+                if (sscanf(line, "%" SCNx32, &a) == 1) remember_target(a);
+            }
+            fclose(f);
+        }
+        loaded = 1;
+    }
+    if (remember_target(addr) != 0) {
+        FILE *f = fopen("extra_funcs.txt", "a");
+        if (f) {
+            int written = fprintf(f, "%08x lr=%08x\n", addr, lr);
+            if (fclose(f) || written < 0) perror("extra_funcs.txt");
+        } else perror("extra_funcs.txt");
+    }
+    pthread_mutex_unlock(&lock);
+}
+
 Ctx g_cap_ctx; uint32_t g_cap_n;               /* depuração (CAPTURA=endereço): último contexto ao entrar nessa função */
 void call_indirect(Ctx *c, uint32_t a) {
     { static long cap = -2; if (cap == -2) cap = getenv("CAPTURA") ? (long)strtoul(getenv("CAPTURA"), 0, 16) : -1;
@@ -102,25 +152,32 @@ void call_indirect(Ctx *c, uint32_t a) {
     extern __thread int t_vfy_busy;
     static unsigned tick; if ((++tick & 1023) == 0 && !t_vfy_busy) k_tick();
     static long teste = -2; if (teste == -2) teste = getenv("RESERVA_TESTE") ? (long)strtoul(getenv("RESERVA_TESTE"), 0, 16) : -1;   /* teste: finge não conhecer este endereço */
-    int lo = 0, hi = teste >= 0 && a == (uint32_t)teste ? -1 : g_functable_len - 1;
-    while (lo <= hi) {
-        int mid = (lo + hi) / 2;
-        uint32_t m = g_functable[mid].addr;
-        if (m == a) { g_functable[mid].fn(c); return; }
-        if (m < a) lo = mid + 1; else hi = mid - 1;
+    /* Cache the complete key (including Thumb bit), and interpreter misses.
+     * Each host thread owns its cache. Guest preemption still runs above. */
+    static __thread struct { uint32_t addr; int entry; } cache[1024];
+    unsigned slot = ((a >> 2) ^ (a >> 12) ^ a) & 1023;
+    int entry = cache[slot].addr == a ? cache[slot].entry : 0;
+    if (!entry) {
+        int lo = 0, hi = teste >= 0 && a == (uint32_t)teste ? -1 : g_functable_len - 1;
+        entry = -1;
+        while (lo <= hi) {
+            int mid = lo + (hi - lo) / 2;
+            uint32_t m = g_functable[mid].addr;
+            if (m == a) { entry = mid + 1; break; }
+            if (m < a) lo = mid + 1; else hi = mid - 1;
+        }
+        if (entry < 0) record_indirect(a, c->r[14]);
+        cache[slot].addr = a;
+        cache[slot].entry = entry;
     }
+    if (entry > 0) { g_functable[entry - 1].fn(c); return; }
     uint32_t ret = c->tret ? c->tret : c->r[14];
     c->tret = 0;
-    { static uint32_t seen[256]; static int ns; int k;           /* registra para a próxima recompilação (uma vez por endereço) */
-      for (k = 0; k < ns && seen[k] != a; k++) continue;
-      if (k == ns) {
-          if (ns < 256) seen[ns++] = a;
-          fprintf(stderr, "[runtime] call_indirect para %08x: não é início de função conhecido (lr=%08x); rodando no interpretador\n", a, c->r[14]);
-          FILE *x = fopen("extra_funcs.txt", "a"); if (x) { fprintf(x, "%08x lr=%08x\n", a, c->r[14]); fclose(x); }
-      } }
     /* reserva: o interpretador roda o código até ele voltar (com as syscalls de verdade); só para se achar uma
      * instrução inválida (destino que nem é código) */
-    if (!getenv("SEM_RESERVA")) {
+    static __thread int sem_reserva = -1;
+    if (sem_reserva < 0) sem_reserva = getenv("SEM_RESERVA") != NULL;
+    if (!sem_reserva) {
         extern void k_tick(void);
         if (!ip_tick_hook) ip_tick_hook = k_tick;
         Ctx save = *c; long n = 0;

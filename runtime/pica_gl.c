@@ -16,6 +16,8 @@
 #include "pica_int.h"
 #include "plat.h"
 #include "gl_funcs.h"
+#include "gl_present.h"
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -35,10 +37,7 @@ int g_vk; static int g_vk_decided;
 int pica_vk_init(void); int pica_vk_active(void); int pica_vk_list_begin(void); void pica_vk_list_end(void);
 void pica_vk_draw(const Fb *f, const Tri *t, int n); void pica_vk_flush(uint32_t a, uint32_t len); void pica_vk_will_write(uint32_t a, uint32_t len);
 void pica_vk_written(uint32_t a, uint32_t len); int pica_vk_fill(uint32_t start, uint32_t end, uint32_t value, int width);
-<<<<<<< Updated upstream
-=======
 int pica_vk_texture_copy(uint32_t in, uint32_t out, uint32_t size, uint32_t in_gap_w, uint32_t out_gap_w);
->>>>>>> Stashed changes
 int pica_vk_transfer(uint32_t in, int iw, int ih, uint32_t out, int ow, int oh, uint32_t flags, int in_fmt, int out_fmt);
 void pica_vk_poll(void); int pica_vk_pending(void); void pica_vk_pending_wait(int us); void pica_vk_finish_hd(void);
 static int g_in_list;        /* contexto atual nesta lista */
@@ -88,7 +87,7 @@ static const char *k_fs =
 "}\n"
 "bool lut_enabled(int s) {\n"
 "  if (s == 2) return true;\n"
-"  int bit = s == 0 ? 16 : s == 1 ? 17 : s == 3 ? 19 : s == 4 ? 20 : s == 5 ? 21 : 22;\n"
+"  int bit = s == 0 ? 16 : s == 1 ? 17 : s == 3 ? 19 : s == 4 ? 22 : s == 5 ? 21 : 20;\n"
 "  return ((uR[42] >> uint(bit)) & 1u) == 0u && supported(s);\n"
 "}\n"
 "float scale_of(int s) {\n"
@@ -332,15 +331,12 @@ int g_sc = 1;                      /* escala em uso */
 volatile int g_res_req;            /* pedido de troca (tecla F8 / RESOLUCAO=n); 0 = nenhum */
 #define NSURF 48
 static Surf g_surf[NSURF];
-<<<<<<< Updated upstream
-=======
 /* A PICA can read a tile-aligned window of a render target with a different
  * texture size.  Keep these views on the host GPU; native_tmp cannot be used
  * here because two texture units may need different windows in one draw. */
 typedef struct { const Surf *src; GLuint tex; unsigned ver, used; int x, y, w, h, sc; } SurfView;
 #define NSURFVIEW 24
 static SurfView g_sview[NSURFVIEW]; static unsigned g_sview_clock;
->>>>>>> Stashed changes
 typedef struct { GLuint c, d, fbo; } FboE;
 #define NFBO 64
 static FboE g_fbo[NFBO]; static int g_nfbo;
@@ -358,8 +354,13 @@ static void glchk(const char *where) {
 #define GLCHK(w) do { if (g_glchk) glchk(w); } while (0)
 /* 60 fps (pica_draw.c grava, aqui se desenha de novo): enquanto g_replay, os desenhos vão para cópias das
  * superfícies (g_shadow, mesma posição de g_surf), sem tocar no que o jogo desenhou nem na memória dele */
-int g_fps60 = -1;                        /* modo 60 fps (FPS=60); -1 = ainda não leu */
-volatile int g_fps60_req = -1;           /* troca pedida pela tecla F6 */
+int g_fps60 = -1;                        /* interpolation recording enabled */
+static atomic_int present_rate = 30;
+atomic_int pica_shared_present;
+void pica_present_rate(int fps) { atomic_store(&present_rate, fps == 60 ? 60 : 30); }
+static int replay_rate, recorded_copy;
+static unsigned long last_top_seq;
+static void (GLAPIENTRY *wait_sync)(GLsync, GLbitfield, GLuint64);
 static int g_replay_suspect; static unsigned g_replay_id;
 static Surf g_shadow[NSURF]; static unsigned g_shadow_stamp[NSURF];
 static unsigned g_shadow_drawn[NSURF];   /* desenhada (não só limpa) neste quadro intermediário */
@@ -377,10 +378,7 @@ static int dbpp(int fmt) { return fmt == 0 ? 2 : fmt == 2 ? 3 : 4; }
 static int overlap(uint32_t a, uint32_t al, uint32_t b, uint32_t bl) { return a < b + bl && b < a + al; }
 static void tex_invalidate_range(uint32_t a, uint32_t len);
 static GLuint fbo_get(GLuint c, GLuint d);
-<<<<<<< Updated upstream
-=======
 static void surf_view_forget(const Surf *s);
->>>>>>> Stashed changes
 
 /* posição de cada pixel de um bloco 8x8 (ordem Morton), para converter um bloco inteiro de uma vez */
 static uint8_t k_mx[64], k_my[64];
@@ -402,22 +400,14 @@ static int g_nofast = -1;
 static void mem_to_linear(const Surf *s, uint32_t *out) {
     int w = s->w, h = s->h;
     if (g_nofast < 0) g_nofast = ENVC("GL_SEM_RAPIDO") != NULL;
-<<<<<<< Updated upstream
-    if (!g_nofast && ((!s->depth && s->fmt == 0) || (s->depth && s->fmt == 3))) {      /* RGBA8 / D24S8: blocos direto */
-=======
     if (!g_nofast && !s->depth && s->fmt == 0) {      /* RGBA8: blocos direto */
->>>>>>> Stashed changes
         const uint8_t *m = g_mem + s->addr;
         for (int ty = 0; ty < h / 8; ty++) for (int tx = 0; tx < w / 8; tx++) {
             const uint32_t *blk = (const uint32_t *)(m + ((size_t)ty * (w / 8) + tx) * 256);
             for (int i = 0; i < 64; i++) {
                 int x = tx * 8 + k_mx[i], y = h - 1 - (ty * 8 + k_my[i]);
                 uint32_t v = blk[i];
-<<<<<<< Updated upstream
-                out[(size_t)y * w + x] = s->depth ? (v << 8) | (v >> 24) : __builtin_bswap32(v);
-=======
                 out[(size_t)y * w + x] = __builtin_bswap32(v);
->>>>>>> Stashed changes
             }
         }
         return;
@@ -435,22 +425,14 @@ static void mem_to_linear(const Surf *s, uint32_t *out) {
 }
 static void linear_to_mem(const Surf *s, const uint32_t *in) {
     int w = s->w, h = s->h;
-<<<<<<< Updated upstream
-    if (!g_nofast && ((!s->depth && s->fmt == 0) || (s->depth && s->fmt == 3))) {
-=======
     if (!g_nofast && !s->depth && s->fmt == 0) {
->>>>>>> Stashed changes
         uint8_t *m = g_mem + s->addr;
         for (int ty = 0; ty < h / 8; ty++) for (int tx = 0; tx < w / 8; tx++) {
             uint32_t *blk = (uint32_t *)(m + ((size_t)ty * (w / 8) + tx) * 256);
             for (int i = 0; i < 64; i++) {
                 int x = tx * 8 + k_mx[i], y = h - 1 - (ty * 8 + k_my[i]);
                 uint32_t v = in[(size_t)y * w + x];
-<<<<<<< Updated upstream
-                blk[i] = s->depth ? (v >> 8) | (v << 24) : __builtin_bswap32(v);
-=======
                 blk[i] = __builtin_bswap32(v);
->>>>>>> Stashed changes
             }
         }
         return;
@@ -501,12 +483,9 @@ static void scale_blit(Surf *s, GLuint nat, int dir) {
 /* GPU -> memória do jogo (a superfície continua válida na GPU) */
 static int g_dbg = -1;
 static int dbg_on(void) { extern long g_gsp_frames; if (g_dbg < 0) g_dbg = ENVC("GL_DEBUG_FRAME") ? atoi(ENVC("GL_DEBUG_FRAME")) : 1 << 30; return g_gsp_frames >= g_dbg && g_gsp_frames < g_dbg + 8; }
-<<<<<<< Updated upstream
-=======
-static const char *g_wb_caller = "unknown";
-static void surf_writeback_from(Surf *s, const char *caller);
->>>>>>> Stashed changes
-static void surf_writeback(Surf *s) {
+enum WritebackReason { WB_SURFACE, WB_CPU_READ, WB_CPU_WRITE, WB_TEXTURE, WB_TRANSFER, WB_COUNT };
+static atomic_ullong wb_time[WB_COUNT], screen_pbo_bytes;
+static void surf_writeback_from(Surf *s, enum WritebackReason reason) {
     if (!s->tex || !s->valid || !s->dirty) return;
     uint64_t t0 = prof_now();
     if (dbg_on()) fprintf(stderr, "[gldbg] devolve %s %08x %dx%d\n", s->depth ? "prof" : "cor", s->addr, s->w, s->h);
@@ -524,14 +503,11 @@ static void surf_writeback(Surf *s) {
     linear_to_mem(s, (const uint32_t *)g_pix);
     tex_invalidate_range(s->addr, s->size);
     s->dirty = 0;
-    g_prof_ns[3] += prof_now() - t0;
+    uint64_t elapsed = prof_now() - t0;
+    g_prof_ns[3] += elapsed;
+    if (g_fps60 > 0) atomic_fetch_add(&wb_time[reason], elapsed);
 }
-<<<<<<< Updated upstream
-=======
-static void surf_writeback_from(Surf *s, const char *caller) {
-    const char *old = g_wb_caller; g_wb_caller = caller; surf_writeback(s); g_wb_caller = old;
-}
->>>>>>> Stashed changes
+static void surf_writeback(Surf *s) { surf_writeback_from(s, WB_SURFACE); }
 /* memória -> GPU */
 static void surf_upload(Surf *s) {
     uint64_t t0 = prof_now();
@@ -557,10 +533,7 @@ static void fbo_forget(GLuint t) {
         if (g_fbo[i].c == t || g_fbo[i].d == t) { glDeleteFramebuffers(1, &g_fbo[i].fbo); g_fbo[i--] = g_fbo[--g_nfbo]; }
 }
 static void surf_free(Surf *s) {
-<<<<<<< Updated upstream
-=======
     surf_view_forget(s);
->>>>>>> Stashed changes
     fbo_forget(s->tex);
     fbo_forget(s->conv);     /* (a cópia convertida da profundidade também é destino de desenho) */
     if (s->tex) glDeleteTextures(1, &s->tex);
@@ -569,18 +542,28 @@ static void surf_free(Surf *s) {
     if (g_cur_d == s) g_cur_d = NULL;
     memset(s, 0, sizeof *s);
 }
-<<<<<<< Updated upstream
-static Surf *surf_get(uint32_t addr, int w, int h, int fmt, int depth) {
-=======
 static Surf *surf_get_ex(uint32_t addr, int w, int h, int fmt, int depth, int upload) {
->>>>>>> Stashed changes
     uint32_t size = (uint32_t)(w * h * (depth ? dbpp(fmt) : cbpp(fmt)));
+    if (g_replay) {
+        for (int i = 0; i < NSURF; i++) {
+            Surf *s = &g_surf[i];
+            if (s->tex && s->valid && s->addr == addr && s->w == w && s->h == h &&
+                s->fmt == fmt && s->depth == depth) return s;
+        }
+        g_replay_suspect = 1;
+        return NULL;
+    }
     Surf *hit = NULL;
     for (int i = 0; i < NSURF; i++) {
         Surf *s = &g_surf[i];
         if (!s->tex) continue;
         if (s->addr == addr && s->w == w && s->h == h && s->fmt == fmt && s->depth == depth) { hit = s; continue; }
-        if (overlap(s->addr, s->size, addr, size)) { surf_writeback(s); surf_free(s); }   /* outra forma da mesma memória */
+        if (overlap(s->addr, s->size, addr, size)) {
+            if (g_irec && s->valid) recorded_copy = 1;
+            /* A complete GPU overwrite needs none of the retired view's bytes. */
+            if (upload || s->addr < addr || s->addr + s->size > addr + size) surf_writeback(s);
+            surf_free(s);
+        }
     }
     if (!hit) {
         for (int i = 0; i < NSURF && !hit; i++) if (!g_surf[i].tex) hit = &g_surf[i];
@@ -595,12 +578,6 @@ static Surf *surf_get_ex(uint32_t addr, int w, int h, int fmt, int depth, int up
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         hit->valid = 0;
     }
-<<<<<<< Updated upstream
-    if (!hit->valid) surf_upload(hit);
-    hit->used = ++g_surf_clock;
-    return hit;
-}
-=======
     if (!hit->valid && upload) surf_upload(hit);
     hit->used = ++g_surf_clock;
     return hit;
@@ -608,7 +585,6 @@ static Surf *surf_get_ex(uint32_t addr, int w, int h, int fmt, int depth, int up
 static Surf *surf_get(uint32_t addr, int w, int h, int fmt, int depth) {
     return surf_get_ex(addr, w, h, fmt, depth, 1);
 }
->>>>>>> Stashed changes
 static GLuint fbo_get(GLuint c, GLuint d) {
     for (int i = 0; i < g_nfbo; i++) if (g_fbo[i].c == c && g_fbo[i].d == d) return g_fbo[i].fbo;
     if (g_nfbo == NFBO) { glDeleteFramebuffers(1, &g_fbo[0].fbo); g_fbo[0] = g_fbo[--g_nfbo]; }
@@ -623,8 +599,6 @@ static GLuint fbo_get(GLuint c, GLuint d) {
     if (st != GL_FRAMEBUFFER_COMPLETE) fprintf(stderr, "[gl] framebuffer incompleto (%04x)\n", st);
     return e->fbo;
 }
-<<<<<<< Updated upstream
-=======
 static void surf_view_forget(const Surf *s) {
     for (int i = 0; i < NSURFVIEW; i++) {
         SurfView *v = &g_sview[i];
@@ -640,9 +614,12 @@ static GLuint surf_view(Surf *s, int x, int y, int w, int h) {
     SurfView *v = NULL;
     for (int i = 0; i < NSURFVIEW; i++) {
         SurfView *q = &g_sview[i];
-        if (q->tex && q->src == s && q->ver == s->ver && q->x == x && q->y == y && q->w == w && q->h == h && q->sc == s->sc) {
-            q->used = ++g_sview_clock;
-            return q->tex;
+        if (q->tex && q->src == s && q->x == x && q->y == y &&
+            q->w == w && q->h == h && q->sc == s->sc) {
+            if (q->ver == s->ver) { q->used = ++g_sview_clock; return q->tex; }
+            /* Previous draws have already sampled this view in GL order. */
+            v = q;
+            break;
         }
         if (!q->tex && !v) v = q;
     }
@@ -650,23 +627,26 @@ static GLuint surf_view(Surf *s, int x, int y, int w, int h) {
         v = &g_sview[0];
         for (int i = 1; i < NSURFVIEW; i++) if (g_sview[i].used < v->used) v = &g_sview[i];
         fbo_forget(v->tex); glDeleteTextures(1, &v->tex);
+        memset(v, 0, sizeof *v);
     }
-    memset(v, 0, sizeof *v);
-    glGenTextures(1, &v->tex);
-    glActiveTexture(GL_TEXTURE0 + 4); glBindTexture(GL_TEXTURE_2D, v->tex);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w * s->sc, h * s->sc, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    if (!v->tex) {
+        glGenTextures(1, &v->tex);
+        glActiveTexture(GL_TEXTURE0 + 4); glBindTexture(GL_TEXTURE_2D, v->tex);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w * s->sc, h * s->sc, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    }
     GLint prev = 0; glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prev);
     glDisable(GL_SCISSOR_TEST);
+    GLuint dst = fbo_get(v->tex, 0);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo_get(s->tex, 0));
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo_get(v->tex, 0));
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, dst);
     glBlitFramebuffer(x * s->sc, (s->h - y - h) * s->sc, (x + w) * s->sc, (s->h - y) * s->sc,
                       0, 0, w * s->sc, h * s->sc, GL_COLOR_BUFFER_BIT, GL_NEAREST);
     glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)prev);
     v->src = s; v->ver = s->ver; v->x = x; v->y = y; v->w = w; v->h = h; v->sc = s->sc; v->used = ++g_sview_clock;
     return v->tex;
 }
->>>>>>> Stashed changes
 /* cópia de trabalho de uma superfície para o quadro intermediário; `copy`: começa com o conteúdo atual */
 static Surf *shadow_of(Surf *s, int copy) {
     int i = (int)(s - g_surf); Surf *h = &g_shadow[i];
@@ -686,8 +666,9 @@ static Surf *shadow_of(Surf *s, int copy) {
             GLbitfield m = s->depth ? (GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT) : GL_COLOR_BUFFER_BIT;
             int W = s->w * s->sc, H = s->h * s->sc;
             glDisable(GL_SCISSOR_TEST);
+            GLuint dst = h->depth ? fbo_get(0, h->tex) : fbo_get(h->tex, 0);
             glBindFramebuffer(GL_READ_FRAMEBUFFER, s->depth ? fbo_get(0, s->tex) : fbo_get(s->tex, 0));
-            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, h->depth ? fbo_get(0, h->tex) : fbo_get(h->tex, 0));
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, dst);
             glBlitFramebuffer(0, 0, W, H, 0, 0, W, H, m, GL_NEAREST);
             glBindFramebuffer(GL_FRAMEBUFFER, 0);
             GLCHK(s->depth ? "cópia de trabalho (profundidade)" : "cópia de trabalho (cor)");
@@ -723,6 +704,7 @@ static void surf_clear(Surf *s, uint32_t value) {
 static void surf_bind(const Fb *f) {
     g_cur_c = surf_get(f->color, f->w, f->h, f->cfmt, 0);
     g_cur_d = f->depth ? surf_get(f->depth, f->w, f->h, f->dfmt, 1) : NULL;
+    if (g_replay && (!g_cur_c || (f->depth && !g_cur_d))) { g_cur_c = NULL; return; }
     if (g_cur_c && g_cur_d && !g_cur_c->tex) g_cur_c = surf_get(f->color, f->w, f->h, f->cfmt, 0);   /* (pode ter sido liberada por sobreposição) */
     if (g_replay) {
         g_shadow_drawn[g_cur_c - g_surf] = g_replay_id; g_cur_c = shadow_of(g_cur_c, 1);
@@ -752,11 +734,7 @@ void pica_gpu_flush(uint32_t a, uint32_t len) {
     pend_resolve_range(a, len);
     if (!any_overlap(a, len, 1)) return;
     int c = ctx_enter(); if (!c) return;
-<<<<<<< Updated upstream
-    for (int i = 0; i < NSURF; i++) if (g_surf[i].tex && overlap(g_surf[i].addr, g_surf[i].size, a, len)) surf_writeback(&g_surf[i]);
-=======
-    for (int i = 0; i < NSURF; i++) if (g_surf[i].tex && overlap(g_surf[i].addr, g_surf[i].size, a, len)) surf_writeback_from(&g_surf[i], "cpu-read");
->>>>>>> Stashed changes
+    for (int i = 0; i < NSURF; i++) if (g_surf[i].tex && overlap(g_surf[i].addr, g_surf[i].size, a, len)) surf_writeback_from(&g_surf[i], WB_CPU_READ);
     ctx_leave(c);
 }
 /* a CPU vai escrever em [a, a+len): o que só existe na GPU vai para a memória antes (se a escrita não cobrir
@@ -768,11 +746,7 @@ void pica_gpu_will_write(uint32_t a, uint32_t len) {
     int c = ctx_enter(); if (!c) return;
     for (int i = 0; i < NSURF; i++) {
         Surf *s = &g_surf[i];
-<<<<<<< Updated upstream
-        if (s->tex && overlap(s->addr, s->size, a, len) && !(a <= s->addr && a + len >= s->addr + s->size)) surf_writeback(s);
-=======
-        if (s->tex && overlap(s->addr, s->size, a, len) && !(a <= s->addr && a + len >= s->addr + s->size)) surf_writeback_from(s, "cpu-write");
->>>>>>> Stashed changes
+        if (s->tex && overlap(s->addr, s->size, a, len) && !(a <= s->addr && a + len >= s->addr + s->size)) surf_writeback_from(s, WB_CPU_WRITE);
     }
     ctx_leave(c);
 }
@@ -785,8 +759,6 @@ void pica_gpu_written(uint32_t a, uint32_t len) {
     }
     tex_invalidate_range(a, len);
 }
-<<<<<<< Updated upstream
-=======
 /* A TextureCopy is often the hand-off from Sticker Star's scene target to the
  * surface sampled by the final top-screen composition.  For a complete,
  * contiguous surface copy, preserve both sides on the host GPU instead of
@@ -795,7 +767,7 @@ int pica_gpu_texture_copy(uint32_t in, uint32_t out, uint32_t size, uint32_t in_
     if (g_vk) return pica_vk_texture_copy(in, out, size, in_gap_w, out_gap_w);
     /* Low halves only split an otherwise contiguous byte stream into rows;
      * nonzero high halves are the actual per-row gaps we cannot alias. */
-    if ((in_gap_w >> 16) || (out_gap_w >> 16) || !size || in == out) return 0;
+    if ((in_gap_w >> 16) || (out_gap_w >> 16) || !size || overlap(in, size, out, size)) return 0;
     int c = ctx_enter(); if (!c) return 0;
     Surf *s = NULL;
     for (int i = 0; i < NSURF; i++)
@@ -815,11 +787,14 @@ int pica_gpu_texture_copy(uint32_t in, uint32_t out, uint32_t size, uint32_t in_
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     d->valid = 1; d->dirty = 1; d->ver++;
     tex_invalidate_range(out, size);
+    if (g_irec) {
+        uint32_t op[8] = {in, out, size};
+        interp_rec_op(4, op);
+    }
     GLCHK("TextureCopy entre superfícies da GPU");
     ctx_leave(c);
     return 1;
 }
->>>>>>> Stashed changes
 /* preenchimento de memória do GSP: se cobre exatamente uma superfície, limpa direto na GPU */
 int pica_gpu_fill(uint32_t start, uint32_t end, uint32_t value, int width) {
     if (g_vk) return pica_vk_fill(start, end, value, width);
@@ -890,11 +865,8 @@ static GLuint tex_get(uint32_t addr, uint32_t fmt, int w, int h, int levels) {
         e->addr = addr; e->fmt = fmt; e->w = w; e->h = h; e->size = size; e->levels = levels;
     }
     e->gen = g_texpack_gen;
-<<<<<<< Updated upstream
-=======
     /* Uploads must not replace an earlier TEV input bound by bind_textures. */
     glActiveTexture(GL_TEXTURE0 + 4);
->>>>>>> Stashed changes
     if (cst == 1) {                                    /* substituta do pacote: maior, mesma imagem (coordenadas normalizadas) */
         glBindTexture(GL_TEXTURE_2D, e->tex);
         glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
@@ -1066,17 +1038,15 @@ static void bind_textures(const Fb *f, uint32_t direct[3]) {
                  * por cópias, como no começo das batalhas): o resultado não é confiável, não mostra este quadro */
                 if (g_replay && !st)
                     for (int i = 0; i < NSURF; i++)
-                        if (g_surf[i].tex && overlap(addr, tb, g_surf[i].addr, g_surf[i].size)) { g_replay_suspect = 1; break; }
+                        if (g_surf[i].valid && (g_surf[i].dirty || g_shadow_drawn[i] == g_replay_id) &&
+                            overlap(addr, tb, g_surf[i].addr, g_surf[i].size)) { g_replay_suspect = 1; break; }
                 for (int i = 0; i < NSURF && !st && !g_replay; i++)
                     if (g_surf[i].tex && g_surf[i].dirty && overlap(addr, tb, g_surf[i].addr, g_surf[i].size)) {
                         static int nl; if (ENVC("GL_RTT_LOG") && nl++ < 30)
                             fprintf(stderr, "[rtt] textura %08x %dx%d fmt %u usa superfície %s %08x %dx%d fmt %d\n", addr, w, h, fmt,
                                     g_surf[i].depth ? "prof" : "cor", g_surf[i].addr, g_surf[i].w, g_surf[i].h, g_surf[i].fmt);
-<<<<<<< Updated upstream
-                        surf_writeback(&g_surf[i]);
-=======
-                        surf_writeback_from(&g_surf[i], "bind-textures");
->>>>>>> Stashed changes
+                        if (g_irec) recorded_copy = 1;
+                        surf_writeback_from(&g_surf[i], WB_TEXTURE);
                     }
                 uint32_t lod = R(b + 3);                 /* 0x84/0x94/0x9C: bias, nível máximo e mínimo do mipmap */
                 int levels = st ? 1 : (int)((lod >> 16) & 0xF) + 1;
@@ -1183,11 +1153,6 @@ static GLuint depth_as_rgba(Surf *s) {
     s->conv_ver = s->ver;
     return s->conv;
 }
-<<<<<<< Updated upstream
-/* textura no endereço exato de uma superfície, com formato compatível: usa a GPU direto */
-static GLuint surface_texture(uint32_t addr, int w, int h, uint32_t fmt, const Fb *f) {
-    static int off = -1; if (off < 0) off = ENVC("GL_SEM_RTT") != NULL;
-=======
 /* A render target may be rebound as an exact texture or as a tile-aligned
  * window of it.  Both forms remain scaled GPU textures. */
 static GLuint surface_texture(uint32_t addr, int w, int h, uint32_t fmt, const Fb *f) {
@@ -1195,7 +1160,6 @@ static GLuint surface_texture(uint32_t addr, int w, int h, uint32_t fmt, const F
      * This matters for launchers which keep a diagnostic environment around: an
      * accidental =0 must not turn render-to-texture off and collapse the HD path. */
     static int off = -1; if (off < 0) { const char *e = ENVC("GL_SEM_RTT"); off = e && *e && strcmp(e, "0"); }
->>>>>>> Stashed changes
     if (off) return 0;
     { static long wa = -2; if (wa == -2) wa = ENVC("GL_TEXLOG") ? (long)strtoul(ENVC("GL_TEXLOG"), 0, 16) : -1;   /* depuração */
       static int nl; if (wa == (long)addr && (nl++ % 300) == 0) {
@@ -1205,17 +1169,6 @@ static GLuint surface_texture(uint32_t addr, int w, int h, uint32_t fmt, const F
         fprintf(stderr, "\n"); } }
     for (int i = 0; i < NSURF; i++) {
         Surf *s = &g_surf[i];
-<<<<<<< Updated upstream
-        if (!s->tex || !s->valid || s->addr != addr || s->w != w || s->h != h) continue;
-        /* desenhada neste quadro intermediário: usa a cópia de trabalho. Só limpa (a imagem veio de uma cópia
-         * do GSP, ex.: a captura da tela no começo das batalhas): usa a imagem real */
-        if (g_replay && g_shadow_stamp[i] == g_replay_id && g_shadow_drawn[i] == g_replay_id && g_shadow[i].tex) s = &g_shadow[i];
-        if (!s->depth && (uint32_t)s->fmt == fmt && addr != f->color) return s->tex;          /* (não lê o próprio destino) */
-        /* profundidade+estêncil lida como RGBA8 (R = estêncil): a conversão vai para uma cópia, então vale
-         * mesmo se for o buffer de profundidade do próprio desenho (a abertura das batalhas faz isso para
-         * recortar a treinadora com a máscara do estêncil) */
-        if (s->depth && s->fmt == 3 && fmt == 0) return depth_as_rgba(s);
-=======
         if (!s->tex || !s->valid || s->depth || (uint32_t)s->fmt != fmt || addr < s->addr) continue;
         uint32_t byte_off = addr - s->addr, tile_bytes = (uint32_t)(64 * cbpp(s->fmt));
         int tiles_w = (s->w + 7) / 8;
@@ -1226,7 +1179,9 @@ static GLuint surface_texture(uint32_t addr, int w, int h, uint32_t fmt, const F
         /* desenhada neste quadro intermediário: usa a cópia de trabalho. Só limpa (a imagem veio de uma cópia
          * do GSP, ex.: a captura da tela no começo das batalhas): usa a imagem real */
         if (g_replay && g_shadow_stamp[i] == g_replay_id && g_shadow_drawn[i] == g_replay_id && g_shadow[i].tex) s = &g_shadow[i];
-        if (addr == f->color) continue;               /* OpenGL feedback loop */
+        /* Sampling the active color target needs an immutable view for this
+         * draw. Resolving it through guest memory also loses the scaled image. */
+        if (s->addr == f->color) return surf_view(s, x, y, w, h);
         if (!x && !y && w == s->w && h == s->h) return s->tex;
         return surf_view(s, x, y, w, h);
     }
@@ -1234,8 +1189,10 @@ static GLuint surface_texture(uint32_t addr, int w, int h, uint32_t fmt, const F
      * representable as an RGBA texture without a CPU resolve. */
     for (int i = 0; i < NSURF; i++) {
         Surf *s = &g_surf[i];
-        if (s->tex && s->valid && s->depth && s->addr == addr && s->w == w && s->h == h && s->fmt == 3 && fmt == 0) return depth_as_rgba(s);
->>>>>>> Stashed changes
+        if (s->tex && s->valid && s->depth && s->addr == addr && s->w == w && s->h == h && s->fmt == 3 && fmt == 0) {
+            if (g_replay && g_shadow_stamp[i] == g_replay_id) s = &g_shadow[i];
+            return depth_as_rgba(s);
+        }
     }
     return 0;
 }
@@ -1473,6 +1430,7 @@ void pica_gl_draw(const Fb *f, const Tri *t, int n) {
     GLCHK("texturas do desenho");
     { extern int g_dbg_skip; if (g_dbg_skip && (direct[0] || direct[1] || direct[2])) return; }   /* depuração (pula_composicao.txt) */
     surf_bind(f);
+    if (!g_cur_c) return;
     GLCHK("destino do desenho");
     static const uint32_t k_tev_base[6] = { 0xC0, 0xC8, 0xD0, 0xD8, 0xF0, 0xF8 };
     uint32_t u[64]; memset(u, 0, sizeof u);
@@ -1616,6 +1574,52 @@ void pica_gl_poll(void); static void pend_poll(int upto);
 #define NPEND 16
 volatile int g_force_sw;                  /* depuração: software_agora.txt troca para o renderer em software no meio do jogo */
 static void pend_poll(int upto);
+/* Time only real guest command lists. A query may still be in flight at
+ * scanout, so keep its frame number and never request an unavailable result. */
+#define BUDGET_QUERIES 16
+#define REPLAY_BUDGET_NS 13500000u
+static GLuint budget_queries[BUDGET_QUERIES];
+static unsigned budget_frames[BUDGET_QUERIES], budget_frame, budget_head, budget_count;
+static int budget_active, budget_full;
+static uint64_t budget_start, budget_submit_ns, budget_carry_ns;
+
+static void budget_list_begin(void) {
+    if (budget_count == BUDGET_QUERIES) { budget_full = 1; return; }
+    if (!budget_queries[0]) glGenQueries(BUDGET_QUERIES, budget_queries);
+    unsigned slot = (budget_head + budget_count) % BUDGET_QUERIES;
+    budget_frames[slot] = budget_frame;
+    glBeginQuery(GL_TIME_ELAPSED, budget_queries[slot]);
+    budget_active = 1;
+    budget_start = prof_now();
+}
+
+static int replay_over_budget(void) {
+    uint64_t current = 0, previous = budget_carry_ns;
+    int busy = budget_full;
+    while (budget_count) {
+        GLuint query = budget_queries[budget_head], ready, ns;
+        unsigned age = budget_frame - budget_frames[budget_head];
+        glGetQueryObjectuiv(query, GL_QUERY_RESULT_AVAILABLE, &ready);
+        if (!ready) {
+            /* A previous frame is still queued, or the current lists took
+             * the submission budget and the GPU still hasn't finished. */
+            busy |= age > 0 || budget_submit_ns >= REPLAY_BUDGET_NS;
+            break;
+        }
+        glGetQueryObjectuiv(query, GL_QUERY_RESULT, &ns);
+        if (!age) current += ns;
+        if (age == 1) previous += ns;
+        budget_head = (budget_head + 1) % BUDGET_QUERIES;
+        budget_count--;
+    }
+    /* Some lists for this frame may finish only at the next poll. */
+    budget_carry_ns = budget_count && budget_frames[budget_head] == budget_frame ? current : 0;
+    budget_frame++;
+    budget_full = 0;
+    budget_submit_ns = 0;
+    return busy || current >= REPLAY_BUDGET_NS || previous >= REPLAY_BUDGET_NS;
+}
+
 int pica_gl_list_begin(void) {
     if (!g_vk_decided) {                                /* primeira lista: qual renderer */
         g_vk_decided = 1;
@@ -1657,21 +1661,36 @@ int pica_gl_list_begin(void) {
         fprintf(stderr, "[gl] resolução interna %dx\n", g_sc);
     }
     g_res_req = 0;
-    if (g_fps60 < 0) { const char *e = ENVC("FPS"); g_fps60 = e && atoi(e) >= 60 && ENVC("FPS60_TESTE");   /* 60 fps em pausa: só para testes */ if (g_fps60) fprintf(stderr, "[gl] 60 fps: quadros intermediários ligados\n"); }
-    if (g_fps60_req >= 0) {                           /* F6 */
-        g_fps60 = g_fps60_req; g_fps60_req = -1; interp_reset();
-        fprintf(stderr, "[gl] %d fps\n", g_fps60 ? 60 : 30);
+    if (pica_shared_present && !wait_sync) wait_sync = (void (GLAPIENTRY *)(GLsync, GLbitfield, GLuint64))gpu_gl_proc("glWaitSync");
+    int rate = atomic_load(&present_rate);
+    int interpolate = pica_shared_present ? rate > 30 :
+                      ENVC("SHOT60") && ENVC("FPS60_TESTE") && ENVC("FPS") && atoi(ENVC("FPS")) >= 60;
+    if (rate != replay_rate || g_fps60 != interpolate) {
+        budget_head = budget_count = budget_full = 0;
+        budget_submit_ns = budget_carry_ns = 0;
+        replay_rate = rate;
+        last_top_seq = 0; recorded_copy = 0;
+        /* Keep the legacy CPU diagnostic queue available for headless captures. */
+        g_fps60 = interpolate;
+        interp_reset();
     }
     g_irec = g_fps60 > 0;
     g_in_list = 1; g_list_serial++;
     if (!g_list_serial) g_list_serial = 1;
     pica_gl_poll();                                   /* leituras de tela que a GPU já terminou */
+    if (g_irec && pica_shared_present) budget_list_begin();
     return 1;
 }
 
 void pica_gl_list_end(void) {
     if (g_vk) { pica_vk_list_end(); return; }
     if (!g_in_list) return;
+    if (budget_active) {
+        glEndQuery(GL_TIME_ELAPSED);
+        budget_submit_ns += prof_now() - budget_start;
+        budget_count++;
+        budget_active = 0;
+    }
     static int sync = -1; if (sync < 0) sync = ENVC("GL_SYNC_FIM") != NULL;
     if (sync) for (int i = 0; i < NSURF; i++) if (g_surf[i].tex) { surf_writeback(&g_surf[i]); g_surf[i].valid = 0; }
     GLenum e = glGetError();
@@ -1690,6 +1709,177 @@ void pica_gl_list_end(void) {
 typedef struct { uint32_t out; int w, h; uint32_t *px; unsigned long seq; } HdShot;
 static HdShot g_hd[8]; static pthread_mutex_t g_hd_lock = PTHREAD_MUTEX_INITIALIZER;
 static unsigned long g_hd_seq;
+/* The window owns one texture per screen. On each new frame it exchanges that
+ * texture with a batch entry under g_hd_lock. A held image can be redrawn across
+ * arbitrarily many deadlines without allowing the producer to overwrite it. */
+typedef struct { GLuint tex; int w, h; GLsync consumed; } ScreenTexture;
+typedef struct {
+    ScreenTexture frames[2];
+    int count, composited;
+    GLuint endpoint; int endpoint_w, endpoint_h;
+    uint32_t addr;
+    unsigned long seq;
+    GLsync ready;
+} ScreenBatch;
+static ScreenBatch screen_cache[8], staging[2];
+static ScreenTexture scanout[2];
+static unsigned long selected_seq[2];
+static int selected_slot[2] = {-1, -1};
+static GLuint bind_stage_target(ScreenTexture *f, int w, int h) {
+    if (f->consumed) {
+        wait_sync(f->consumed, 0, UINT64_MAX);
+        glDeleteSync(f->consumed);
+        f->consumed = NULL;
+    }
+    if (!f->tex) glGenTextures(1, &f->tex);
+    if (w != f->w || h != f->h) {
+        glActiveTexture(GL_TEXTURE0 + 4);
+        glBindTexture(GL_TEXTURE_2D, f->tex);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        /* Guest alpha is not display opacity (SDL modulates the overlay). */
+        glTexParameteri(GL_TEXTURE_2D, 0x8E45 /* GL_TEXTURE_SWIZZLE_A */, GL_ONE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        f->w = w; f->h = h;
+    }
+    /* A dedicated draw FBO cannot evict the caller's read FBO from fbo_get. */
+    static GLuint dst;
+    if (!dst) glGenFramebuffers(1, &dst);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, dst);
+    glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, f->tex, 0);
+    return dst;
+}
+
+static GLuint gl_reduzir(GLuint, int, int, int, int, int, int, int, GLuint);
+static int stage_texture(int screen, GLuint fb, int y, int sw, int sh, int w, int h, int flip) {
+    ScreenBatch *b = &staging[screen];
+    if (b->count >= 2) return 0;
+    ScreenTexture *f = &b->frames[b->count];
+    GLuint dst = bind_stage_target(f, w, h);
+    gl_reduzir(fb, 0, y, sw, sh, w, h, flip, dst);
+    if (glGetError()) { f->w = 0; return 0; }
+    b->count++;
+    return 1;
+}
+
+/* A matched frame can contain intermediate guest copies whose source layout
+ * has since been retired. Interpolate the two completed GX transfers in that
+ * case. Both endpoints already have the 480-column crop, AA filter and flip. */
+static int stage_composited_midpoint(void) {
+    ScreenBatch *batch = &staging[0];
+    ScreenTexture *real = &batch->frames[0], *mid = &batch->frames[1];
+    GLuint previous = 0;
+    pthread_mutex_lock(&g_hd_lock);
+    for (int i = 0; last_top_seq && i < 8; i++) {
+        ScreenBatch *b = &screen_cache[i];
+        if (!b->addr || b->seq != last_top_seq) continue;
+        /* The latest real endpoint is either here or owned by scanout[0].
+         * It cannot be recycled before the producer publishes its successor. */
+        if (b->endpoint_w == real->w && b->endpoint_h == real->h) previous = b->endpoint;
+        break;
+    }
+    pthread_mutex_unlock(&g_hd_lock);
+    if (!previous) return 0;
+
+    static GLuint program;
+    if (!program) {
+        program = link2(k_conv_vs, "#version 330 core\n"
+            "uniform sampler2D a, b; out vec4 color;\n"
+            "void main() { ivec2 p = ivec2(gl_FragCoord.xy);"
+            " color = mix(texelFetch(a,p,0),texelFetch(b,p,0),0.5); }");
+        if (!program) return 0;
+        glUseProgram(program);
+        glUniform1i(glGetUniformLocation(program, "a"), 6);
+        glUniform1i(glGetUniformLocation(program, "b"), 7);
+    } else glUseProgram(program);
+    bind_stage_target(mid, real->w, real->h);
+    glActiveTexture(GL_TEXTURE0 + 6); glBindTexture(GL_TEXTURE_2D, previous);
+    glActiveTexture(GL_TEXTURE0 + 7); glBindTexture(GL_TEXTURE_2D, real->tex);
+    glViewport(0, 0, real->w, real->h);
+    glDisable(GL_SCISSOR_TEST); glDisable(GL_BLEND); glDisable(GL_COLOR_LOGIC_OP);
+    glDisable(GL_DEPTH_TEST); glDisable(GL_STENCIL_TEST); glDisable(GL_CULL_FACE);
+    glColorMask(1, 1, 1, 1);
+    glBindVertexArray(g_vao);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    glUseProgram(g_prog);
+    glActiveTexture(GL_TEXTURE0 + 4);
+    if (glGetError()) return 0;
+    ScreenTexture swap = *real; *real = *mid; *mid = swap;
+    batch->count = 2;
+    batch->composited = 1;
+    return 1;
+}
+
+static int publish_screen(int screen, uint32_t addr) {
+    ScreenBatch *batch = &staging[screen];
+    batch->ready = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (!batch->ready) { batch->count = 0; return 0; }
+    glFlush();
+    pthread_mutex_lock(&g_hd_lock);
+    int slot = 0;
+    for (int i = 0; i < 8; i++) {
+        if (screen_cache[i].addr == addr) { slot = i; break; }
+        if (screen_cache[i].seq < screen_cache[slot].seq) slot = i;
+    }
+    ScreenBatch old = screen_cache[slot];
+    ScreenTexture *end = &batch->frames[batch->count - 1];
+    batch->endpoint = end->tex; batch->endpoint_w = end->w; batch->endpoint_h = end->h;
+    batch->addr = addr; batch->seq = ++g_hd_seq;
+    screen_cache[slot] = *batch;
+    if (screen == 0) last_top_seq = batch->seq;
+    *batch = old; batch->count = batch->composited = 0;
+    if (batch->ready) { glDeleteSync(batch->ready); batch->ready = NULL; }
+    if (screen || replay_rate == 30) {
+        ScreenTexture *f = &batch->frames[1];
+        if (f->consumed) glDeleteSync(f->consumed);
+        if (f->tex) glDeleteTextures(1, &f->tex);
+        *f = (ScreenTexture){0};
+    }
+    for (int i = 0; i < 2; i++)
+        if (selected_slot[i] == slot && old.addr != addr) selected_slot[i] = -1;
+    pthread_mutex_unlock(&g_hd_lock);
+    return 1;
+}
+
+int pica_present_take(int screen, PresentSwap swap) {
+    static unsigned long seq[2];
+    static int next[2], last_slot[2] = {-1, -1};
+    pthread_mutex_lock(&g_hd_lock);
+    int slot = selected_slot[screen], result = 0;
+    if (slot >= 0) {
+        ScreenBatch *b = &screen_cache[slot];
+        selected_seq[screen] = b->seq;
+        if (seq[screen] != b->seq) {
+            ScreenBatch *old = last_slot[screen] >= 0 ? &screen_cache[last_slot[screen]] : NULL;
+            if (old && old->addr && old->seq == seq[screen] && next[screen] < old->count) {
+                /* A new scanout arrived early. Finish the previous real frame,
+                 * skipping any late intermediates rather than building latency. */
+                b = old;
+                next[screen] = old->count - 1;
+            } else {
+                last_slot[screen] = slot;
+                seq[screen] = b->seq;
+                next[screen] = 0;
+            }
+        }
+        result = 1;
+        if (next[screen] < b->count) {
+            ScreenTexture *f = &b->frames[next[screen]];
+            ScreenTexture outgoing = scanout[screen];
+            outgoing.consumed = swap(screen, f->tex, b->ready);
+            scanout[screen] = *f;
+            *f = outgoing;
+            next[screen]++;
+            result = PRESENT_REAL;
+            if (next[screen] < b->count) result = b->composited ? PRESENT_COMPOSITED_MID : PRESENT_MID;
+        }
+    }
+    pthread_mutex_unlock(&g_hd_lock);
+    return result;
+}
+
 /* ---- leituras assíncronas da GPU (transferências de tela)
  * Antes, cada transferência de tela parava a thread da GPU num glReadPixels até a placa terminar de desenhar
  * o quadro inteiro (e em 4x isso era a maior parte do "GPU->mem" do perfil). Agora a leitura vai para um
@@ -1760,8 +1950,25 @@ static volatile int g_q60_pause;
 void pica_gl_q60_pause(int n) { g_q60_pause = n; }
 long g_q60_suspect;                                  /* intermediários não feitos (composição por cópias) */
 static Q60 g_q60[6]; static int g_q60_head, g_q60_n; static volatile long g_q60_push_vb = -1000;
-long g_q60_stats[3];                                 /* intermediárias, reais, descartadas (atraso) */
+static atomic_long g_q60_stats[4];                                 /* intermediárias, reais, descartadas (atraso) */
 volatile long g_q60_shown;                           /* imagens mostradas (fps da barra de título) */
+void pica_present_shown(int kind) {
+    g_q60_stats[kind == PRESENT_REAL ? 1 : 0]++;
+    if (kind == PRESENT_COMPOSITED_MID) g_q60_stats[3]++;
+}
+void pica_gl_q60_counts(long counts[4]) {
+    for (int i = 0; i < 4; i++) counts[i] = atomic_exchange(&g_q60_stats[i], 0);
+}
+/* Same interval as the 60 FPS presentation counters. Guest writebacks are
+ * native-size resolves; a scaled screen PBO is a separate data path. */
+void pica_gl_log_readbacks(void) {
+    double ms[WB_COUNT];
+    for (int i = 0; i < WB_COUNT; i++) ms[i] = atomic_exchange(&wb_time[i], 0) / 1e6;
+    fprintf(stderr, "[60fps] screen PBO readback %.2f MiB | guest writeback ms: "
+            "surface %.1f, CPU read %.1f, CPU write %.1f, texture %.1f, transfer %.1f\n",
+            atomic_exchange(&screen_pbo_bytes, 0) / 1048576.0, ms[WB_SURFACE], ms[WB_CPU_READ],
+            ms[WB_CPU_WRITE], ms[WB_TEXTURE], ms[WB_TRANSFER]);
+}
 static void q60_push(uint32_t *px, int w, int h, int mid) {
     extern long g_gsp_frames;
     uint8_t cur[QS * QS]; q60_samples(px, w, h, cur);
@@ -1800,7 +2007,6 @@ static void q60_push(uint32_t *px, int w, int h, int mid) {
     }
     if (g_q60_n == 6) { free(g_q60[g_q60_head].px); g_q60_head = (g_q60_head + 1) % 6; g_q60_n--; g_q60_stats[2]++; }
     Q60 *e = &g_q60[(g_q60_head + g_q60_n) % 6]; e->px = px; e->w = w; e->h = h; e->mid = mid; g_q60_n++;
-    g_q60_stats[mid ? 0 : 1]++;
     g_q60_push_vb = g_gsp_frames;
     pthread_mutex_unlock(&g_hd_lock);
 }
@@ -1833,6 +2039,7 @@ int pica_gl_q60_take(uint32_t **outp, int *cap, int *sc_out, long vb) {
                     o[(size_t)Y * OW + X] = ((v & 0xFF) << 16) | (v & 0xFF00) | ((v >> 16) & 0xFF);
                 }
             }
+            pica_present_shown(e->mid ? PRESENT_MID : PRESENT_REAL);
             *sc_out = sc; r = 1; g_q60_shown++; g_q60_took_mid = e->mid;
         }
         free(e->px); g_q60_head = (g_q60_head + 1) % 6; g_q60_n--;
@@ -1923,6 +2130,7 @@ static void pend_resolve_range(uint32_t a, uint32_t len) {
     ctx_leave(c);
 }
 static void pend_push(int kind, uint32_t out, uint32_t len, int w, int h, int out_fmt, GLuint fbo, int x, int y) {
+    if (kind != 2 && g_fps60 > 0) atomic_fetch_add(&screen_pbo_bytes, (uint64_t)w * h * 4);
     if (g_pend_n == NPEND) pend_poll(1);
     pend_check("antes de pedir cópia");
     Pend *p = &g_pend[(g_pend_head + g_pend_n) % NPEND];
@@ -1970,11 +2178,47 @@ static int g_top60_done;
 void pica_gl_top_transfer_done(void) {
     g_os_epoch++;
     { static int nq; if (ENVC("GL_ALARGAR_LOG") && ++nq % 20 == 0) { fprintf(stderr, "[gl] bordas: %ld vistas, %ld empurradas, %.1f ms por quadro\n", g_os_nb, g_os_np, g_os_ns / 20.0 / 1e6); g_os_nb = g_os_np = 0; g_os_ns = 0; } }
-    if (g_fps60 > 0 && !g_top60_done) interp_reset();
+    if (g_fps60 > 0 && !g_top60_done) {
+        interp_reset(); last_top_seq = 0; recorded_copy = 0;
+        budget_head = budget_count = budget_full = 0;
+        budget_submit_ns = budget_carry_ns = 0;
+    }
     g_top60_done = 0;
 }
 /* operações gravadas além dos desenhos, refeitas no quadro intermediário (nas cópias das superfícies) */
+static int replay_src_w, replay_height, replay_scale, replay_flip;
+static int replay_unsafe, replay_shared;
 static int replay_op(int kind, const uint32_t p[8]) {
+    if (kind == 4 || kind == 5) {
+        Surf *src = NULL, *dst = NULL;
+        for (int i = 0; i < NSURF; i++) {
+            Surf *s = &g_surf[i];
+            if (!s->tex || !s->valid || s->depth) continue;
+            if (s->addr == p[0] && s->size == p[2]) src = g_shadow_stamp[i] == g_replay_id ? &g_shadow[i] : s;
+            if (s->addr == p[1] && s->size == (kind == 4 ? p[2] : p[3])) dst = s;
+        }
+        if (!src || !dst || src->sc != dst->sc || (kind == 4 && (src->w != dst->w || src->h != dst->h))) {
+            replay_unsafe = 1;
+            return 0;
+        }
+        g_shadow_drawn[dst - g_surf] = g_replay_id;
+        dst = shadow_of(dst, 0);
+        GLuint fb = fbo_get(dst->tex, 0);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo_get(src->tex, 0));
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fb);
+        glDisable(GL_SCISSOR_TEST);
+        int w = src->w * src->sc, h = src->h * src->sc;
+        int y = 0, flip = 0;
+        if (kind == 5) {
+            w = p[4] * src->sc; h = p[5] * src->sc;
+            y = (src->h - p[6] - p[5]) * src->sc; flip = p[7];
+        }
+        int dw = dst->w * dst->sc, dh = dst->h * dst->sc;
+        glBlitFramebuffer(0, flip ? y+h : y, w, flip ? y : y+h, 0, 0, dw, dh,
+                          GL_COLOR_BUFFER_BIT, w == dw && h == dh ? GL_NEAREST : GL_LINEAR);
+        dst->ver++;
+        return 1;
+    }
     if (kind == 1) {                                  /* preenchimento de uma superfície inteira */
         for (int i = 0; i < NSURF; i++) {
             Surf *s = &g_surf[i];
@@ -1982,7 +2226,8 @@ static int replay_op(int kind, const uint32_t p[8]) {
         }
         return 1;
     }
-    if (kind == 3) {                                  /* o jogo copiou algo para a superfície (captura de tela das transições):
+    if (kind == 3) {
+        replay_unsafe = 1;                                  /* o jogo copiou algo para a superfície (captura de tela das transições):
                                                          * a partir daqui vale o conteúdo real dela, não a cópia de trabalho */
         for (int i = 0; i < NSURF; i++)
             if (g_surf[i].tex && overlap(g_surf[i].addr, g_surf[i].size, p[0], p[1])) g_shadow_stamp[i] = 0;
@@ -1994,13 +2239,24 @@ static int replay_op(int kind, const uint32_t p[8]) {
             Surf *s = &g_surf[i];
             if (!s->tex || !s->valid || s->depth || s->fmt != 0 || in < s->addr || in >= s->addr + s->size || s->w != iw) continue;
             if (g_shadow_stamp[i] != g_replay_id || g_shadow_drawn[i] != g_replay_id) return 0;   /* nada foi desenhado nela: não há quadro novo */
-            if (g_replay_suspect) g_q60_suspect++;              /* (só estatística: a verificação de imagem decide) */
+            if (!replay_shared && g_replay_suspect) g_q60_suspect++;
             { GLenum e = glGetError();                          /* algo falhou ao refazer o quadro: não mostra (ficava preto) */
               if (e) { static int nl; if (nl++ < 10) fprintf(stderr, "[60fps] quadro intermediário descartado (erro %04x do OpenGL)\n", e);
                        while (glGetError()) continue;
                        return 0; } }
             Surf *h = &g_shadow[i];
-            pend_push(3, 0, 0, ow * h->sc, oh * h->sc, 0, fbo_get(h->tex, 0), 0, (h->h - sy0 - oh) * h->sc);
+            if (replay_unsafe || g_replay_suspect) return 0;
+            int y = (h->h - sy0 - replay_height) * h->sc;
+            GLuint fb = fbo_get(h->tex, 0);
+            int w = ow * replay_scale, height = oh * replay_scale;
+            if (replay_shared) return stage_texture(0, fb, y, replay_src_w * h->sc,
+                                                   replay_height * h->sc, w, height, replay_flip);
+            if (w != replay_src_w * h->sc || height != replay_height * h->sc || replay_flip) {
+                fb = gl_reduzir(fb, 0, y, replay_src_w * h->sc, replay_height * h->sc,
+                                w, height, replay_flip, 0);
+                y = 0;
+            }
+            pend_push(3, 0, 0, w, height, 0, fb, 0, y);
             return 1;
         }
     }
@@ -2010,36 +2266,25 @@ static int replay_op(int kind, const uint32_t p[8]) {
  * copia), bit 1 = imagem em escala para a janela. 0: o GSP faz a cópia normal. */
 /* reduz na placa a região (sx, sy, sw x sh) do framebuffer `fb` para W x H: metades sucessivas com filtro linear
  * (média de 2x2) e o último passo direto. Devolve o framebuffer com o resultado em (0,0). */
-<<<<<<< Updated upstream
-static GLuint gl_reduzir(GLuint fb, int sx, int sy, int sw, int sh, int W, int H) {
-=======
 /* `flip` is the GX vertical-input flag.  BlitFramebuffer explicitly permits
  * reversed source coordinates, so doing it here keeps the HD image bit-for-bit
  * in step with the normal display-transfer result without a CPU-sized flip. */
-static GLuint gl_reduzir(GLuint fb, int sx, int sy, int sw, int sh, int W, int H, int flip) {
->>>>>>> Stashed changes
+static GLuint gl_reduzir(GLuint fb, int sx, int sy, int sw, int sh, int W, int H, int flip, GLuint dst) {
     glDisable(GL_SCISSOR_TEST);
     for (;;) {
         int last = !(sw > 2 * W && sh > 2 * H), nw = last ? W : sw / 2, nh = last ? H : sh / 2;
-        GLuint t = fbo_get(native_tmp(nw, nh, 0), 0);
+        GLuint t = last && dst ? dst : fbo_get(native_tmp(nw, nh, 0), 0);
         glBindFramebuffer(GL_READ_FRAMEBUFFER, fb); glBindFramebuffer(GL_DRAW_FRAMEBUFFER, t);
-<<<<<<< Updated upstream
-        glBlitFramebuffer(sx, sy, sx + sw, sy + sh, 0, 0, nw, nh, GL_COLOR_BUFFER_BIT, GL_LINEAR);
-        fb = t; sx = sy = 0; sw = nw; sh = nh;
-=======
         glBlitFramebuffer(sx, flip ? sy + sh : sy, sx + sw, flip ? sy : sy + sh,
                           0, 0, nw, nh, GL_COLOR_BUFFER_BIT, GL_LINEAR);
         fb = t; sx = sy = 0; sw = nw; sh = nh;
         flip = 0;                         /* only the original source is reversed */
->>>>>>> Stashed changes
         if (last) break;
     }
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     GLCHK("redução da tela em escala");
     return fb;
 }
-<<<<<<< Updated upstream
-=======
 /* Same-size version used when no downsample is needed (and for the native
  * guest-memory copy).  It returns a temporary framebuffer containing exactly
  * the transfer output orientation. */
@@ -2052,22 +2297,17 @@ static GLuint gl_flip_tela(GLuint fb, int sx, int sy, int w, int h) {
     GLCHK("inversão vertical da transferência de tela");
     return t;
 }
->>>>>>> Stashed changes
 int pica_gl_transfer(uint32_t in, int iw, int ih, uint32_t out, int ow, int oh, uint32_t flags, int in_fmt, int out_fmt) {
     if (g_vk) return pica_vk_transfer(in, iw, ih, out, ow, oh, flags, in_fmt, out_fmt);
     /* a memória da tela é escrita quando a GPU terminar; a janela não mostra uma tela com cópia pendente
      * (gsp.c, present) e a apresenta assim que a cópia termina. GL_LEITURA_SINCRONA=1 volta à cópia na hora. */
     static int off = -1; if (off < 0) off = ENVC("GL_LEITURA_SINCRONA") != NULL;
-<<<<<<< Updated upstream
-    if (flags & 0x03000023) return 0;                /* só a cópia simples (blocos -> linear), sem redução nem inversão */
-=======
     /* GX scale=1 is a 2x1 box filter and scale=2 is a 2x2 box filter.  The
      * dimensions passed by gsp.c are already the reduced destination size. */
     int scale = (flags >> 24) & 3;
     /* 0x4 is part of the normal display-transfer layout used by Sticker
      * Star's 0x01001004 top-screen transfer, not an unsupported control. */
     if (scale == 3 || (flags & ~0x03007027u)) return 0;
->>>>>>> Stashed changes
     if (in_fmt != 0 || out_fmt > 4) return 0;
     Surf *s = NULL; int sy0 = 0;
     for (int i = 0; i < NSURF; i++) {                /* a entrada pode começar no meio da superfície (256x512 -> 240x400) */
@@ -2077,45 +2317,16 @@ int pica_gl_transfer(uint32_t in, int iw, int ih, uint32_t out, int ow, int oh, 
         if (off2 % trow) continue;
         sy0 = (int)(off2 / trow) * 8; s = q;
     }
-<<<<<<< Updated upstream
-    if (!s || ow > s->w || sy0 + oh > s->h) return 0;
-=======
     int sw = iw, sh = ih;
     if (!s || sw > s->w || sy0 + sh > s->h || (!scale && (sw != ow || sh != oh))) return 0;
->>>>>>> Stashed changes
     int c = ctx_enter(); if (!c) return 0;
     if (g_pend_n) pend_poll(0);
     int ret = 0;
     GLint prev = 0; glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prev);
     uint32_t len = (uint32_t)ow * oh * (out_fmt == 0 ? 4 : out_fmt == 1 ? 3 : 2);
     extern int gsp_is_top_fb(uint32_t);
-<<<<<<< Updated upstream
-    int top60 = g_fps60 > 0 && oh == 400 && ow == 240 && gsp_is_top_fb(out);
-=======
     int screen = gsp_is_top_fb(out) || (out >= 0x1f000000u && ow == 240 && (oh == 400 || oh == 320));
     int top60 = g_fps60 > 0 && oh == 400 && ow == 240 && screen;
->>>>>>> Stashed changes
-    if (top60) g_top60_done = 1;
-    if (top60) {                                      /* fim de um quadro da tela de cima: desenha o intermediário */
-        uint32_t p[8] = { in, (uint32_t)iw, (uint32_t)ih, out, (uint32_t)ow, (uint32_t)oh, (uint32_t)sy0, 0 };
-        interp_rec_op(2, p);
-        uint64_t t0 = prof_now();
-        { int k = 0; while (glGetError() && k++ < 8) continue; }        /* (erros de antes não são do quadro intermediário) */
-        int was = g_in_list; g_in_list = 1; g_replay = 1; g_os_epoch++; g_replay_suspect = 0; g_replay_id++; if (!g_replay_id) g_replay_id = 1;
-        interp_replay(0.5f, replay_op);
-        g_replay = 0; g_os_epoch++; g_in_list = was; g_cur_c = g_cur_d = NULL;
-        interp_frame_swap();
-        g_prof_ns[6] += prof_now() - t0;
-    }
-<<<<<<< Updated upstream
-    if (s->sc > 1 || top60) {                         /* imagem em escala para a janela */
-        int osc = s->sc;                              /* escala da imagem que volta: a da janela, se for menor */
-        if (!top60 && !ENVC("GL_SEM_REDUCAO")) { int need = oh == 400 ? g_hd_need_top : g_hd_need_bot; if (need > 0) { if (need < 2) need = 2; if (need < osc) osc = need; } }
-        GLuint fb = fbo_get(s->tex, 0); int y = (s->h - sy0 - oh) * s->sc;
-        if (osc < s->sc) { fb = gl_reduzir(fb, 0, y, ow * s->sc, oh * s->sc, ow * osc, oh * osc); y = 0; }
-        pend_push(top60 ? 4 : 1, out, 0, ow * osc, oh * osc, 0, fb, 0, y);
-        ret |= 2;
-=======
     int flip = flags & 1;
     /* Sticker Star allocates 512 columns for this 2x-wide top target, but
      * only the first 480 are the 240-pixel display after GX's 2x1 filter.
@@ -2123,21 +2334,63 @@ int pica_gl_transfer(uint32_t in, int iw, int ih, uint32_t out, int ow, int oh, 
     int top_2x1 = screen && iw == 512 && ih == 400 && ow == 240 && oh == 400 &&
                    in_fmt == 0 && out_fmt == 1 && flags == 0x01001004u;
     int src_w = top_2x1 ? 2 * ow : sw;
+    int osc = s->sc;
+    int need = oh == 400 ? g_hd_need_top : g_hd_need_bot;
+    if (!ENVC("GL_SEM_REDUCAO") && need > 0 && (pica_shared_present || !top60)) {
+        if (need < 2) need = 2;
+        if (need < osc) osc = need;
+    }
+    int compose_mid = 0;
+    if (top60) {
+        replay_src_w = src_w; replay_height = sh; replay_scale = osc; replay_flip = flip;
+        g_top60_done = 1;
+        uint32_t p[8] = { in, (uint32_t)iw, (uint32_t)ih, out, (uint32_t)ow, (uint32_t)oh, (uint32_t)sy0, 0 };
+        interp_rec_op(2, p);
+        uint64_t t0 = prof_now();
+        { int k = 0; while (glGetError() && k++ < 8) continue; }        /* (erros de antes não são do quadro intermediário) */
+        int was = g_in_list;
+        replay_shared = pica_shared_present;
+        int budget_blend = replay_shared && replay_over_budget();
+        staging[0].count = staging[0].composited = 0;
+        if (replay_shared && g_q60_pause > 0) g_q60_pause--;
+        else {
+            g_in_list = 1; g_replay = 1;
+            g_replay_suspect = replay_unsafe = 0; g_os_epoch++;
+            if (!++g_replay_id) g_replay_id = 1;
+            g_cur_c = g_cur_d = NULL;
+            /* A retired input cannot be reconstructed by redrawing geometry.
+             * Still match the two game frames so scene cuts stay real-only. */
+            int blend_only = budget_blend || (replay_shared && top_2x1 && recorded_copy);
+            int matched = interp_replay(0.5f, blend_only ? NULL : replay_op);
+            compose_mid = matched && replay_shared && !staging[0].count &&
+                          (blend_only || (top_2x1 && (g_replay_suspect || replay_unsafe)));
+        }
+        g_replay = 0; g_os_epoch++; g_in_list = was; g_cur_c = g_cur_d = NULL;
+        interp_frame_swap(); recorded_copy = 0;
+        g_prof_ns[6] += prof_now() - t0;
+    }
     /* Transfers to scratch FCRAM are subsequently sampled as PICA textures.
      * Keep them in a scaled surface, including tiled-to-tiled (0x20) output,
      * rather than writing a 1x CPU approximation with the wrong layout. */
     if (!screen) {
         int ssc = s->sc, sy = (s->h - sy0 - sh) * ssc;
         int aliased = overlap(in, (uint32_t)sw * sh * cbpp(in_fmt), out, len);
+        if (g_irec) {
+            /* An in-place resize retired its original view. A shadow replay
+             * cannot reconstruct that input, so present the real peel frame. */
+            uint32_t op[8] = {s->addr, out, s->size, len, sw, sh, sy0, flip};
+            if (aliased) { recorded_copy = 1; op[0] = out; op[1] = len; }
+            interp_rec_op(aliased ? 3 : 5, op);
+        }
         GLuint staged = 0;
         /* Sticker Star shrinks 140fc500 in place.  Stage before surf_get_ex
          * retires the old view for the smaller destination layout. */
         if (aliased) {
             /* Retiring the larger surface writes back its untouched bytes.
              * Do that first: writeback and reduction share native_tmp. */
-            surf_writeback_from(s, "display-transfer");
+            surf_writeback_from(s, WB_TRANSFER);
             staged = gl_reduzir(fbo_get(s->tex, 0), 0, sy, sw * ssc, sh * ssc,
-                                ow * ssc, oh * ssc, flip);
+                                ow * ssc, oh * ssc, flip, 0);
         }
         s->used = ++g_surf_clock;
         Surf *d = surf_get_ex(out, ow, oh, out_fmt, 0, 0);
@@ -2159,34 +2412,46 @@ int pica_gl_transfer(uint32_t in, int iw, int ih, uint32_t out, int ow, int oh, 
         return 1;
     }
     if (s->sc > 1 || top60) {                         /* imagem em escala para a janela */
-        int osc = s->sc;                              /* escala da imagem que volta: a da janela, se for menor */
-        if (!top60 && !ENVC("GL_SEM_REDUCAO")) { int need = oh == 400 ? g_hd_need_top : g_hd_need_bot; if (need > 0) { if (need < 2) need = 2; if (need < osc) osc = need; } }
         GLuint fb = fbo_get(s->tex, 0); int y = (s->h - sy0 - sh) * s->sc;
-        if (osc < s->sc || src_w != ow || sh != oh) { fb = gl_reduzir(fb, 0, y, src_w * s->sc, sh * s->sc, ow * osc, oh * osc, flip); y = 0; }
-        else if (flip) { fb = gl_flip_tela(fb, 0, y, ow * osc, oh * osc); y = 0; }
-        pend_push(top60 ? 4 : 1, out, 0, ow * osc, oh * osc, 0, fb, 0, y);
-        ret |= 2;
+        int shared = pica_shared_present && wait_sync && (oh == 400 || oh == 320) && ow == 240;
+        if (shared) {
+            int screen_id = oh != 400;
+            shared = stage_texture(screen_id, fb, y, src_w * s->sc, sh * s->sc, ow * osc, oh * osc, flip);
+            if (shared && compose_mid && !stage_composited_midpoint()) g_q60_suspect++;
+            if (shared) shared = publish_screen(screen_id, out);
+            if (!shared) {
+                extern void pica_gl_hd_forget(uint32_t);
+                staging[screen_id].count = 0;
+                if (!screen_id) last_top_seq = 0;
+                pica_gl_hd_forget(out);
+            }
+        }
+        extern volatile int g_captura_pedida;
+        if ((!shared && !(top60 && replay_shared)) || g_captura_pedida || ENVC("SHOT_HD")) {
+            if (osc < s->sc || src_w != ow || sh != oh || flip) {
+                fb = gl_reduzir(fbo_get(s->tex, 0), 0, y, src_w * s->sc, sh * s->sc,
+                                ow * osc, oh * osc, flip, 0);
+                y = 0;
+            }
+            /* Kind 4 belongs exclusively to the explicit CPU SHOT60 diagnostic. */
+            pend_push(top60 && !replay_shared ? 4 : 1, out, 0, ow * osc, oh * osc, 0, fb, 0, y);
+            ret |= 2;
+        }
+        if (shared) ret |= 2;
         /* The HD top image is the completed display transfer.  When the
          * guest framebuffer aliases a tracked surface, there is deliberately
          * no native PBO write below; nevertheless gsp.c must not fall through
          * to its 1x CPU conversion (it returns only on bit 1). */
-        if (top_2x1) ret |= 1;
->>>>>>> Stashed changes
+        if (top_2x1 && (ret & 2)) ret |= 1;
     }
     /* memória da tela, em tamanho nativo; não vale se a saída for uma superfície da GPU */
     if (!off && !any_overlap(out, len, 0)) {
         pend_resolve_range(out, len);                 /* (escritas anteriores no mesmo lugar primeiro) */
-<<<<<<< Updated upstream
-        GLuint src = s->tex;
-        if (s->sc > 1) { src = native_tmp(s->w, s->h, 0); scale_blit(s, src, 0); }
-        pend_push(2, out, len, ow, oh, out_fmt, fbo_get(src, 0), 0, s->h - sy0 - oh);
-=======
         GLuint fb; int y;
         if (s->sc > 1 || src_w != ow || sh != oh) { fb = gl_reduzir(fbo_get(s->tex, 0), 0, (s->h - sy0 - sh) * s->sc,
-                                                      src_w * s->sc, sh * s->sc, ow, oh, flip); y = 0; }
+                                                      src_w * s->sc, sh * s->sc, ow, oh, flip, 0); y = 0; }
         else { fb = fbo_get(s->tex, 0); y = s->h - sy0 - oh; if (flip) { fb = gl_flip_tela(fb, 0, y, ow, oh); y = 0; } }
         pend_push(2, out, len, ow, oh, out_fmt, fb, 0, y);
->>>>>>> Stashed changes
         ret |= 1;
     }
     glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)prev);
@@ -2196,7 +2461,13 @@ int pica_gl_transfer(uint32_t in, int iw, int ih, uint32_t out, int ow, int oh, 
 /* a CPU escreveu na memória da tela sem passar por aqui: a imagem em escala deixa de valer */
 void pica_gl_hd_forget(uint32_t out) {
     pthread_mutex_lock(&g_hd_lock);
-    for (int i = 0; i < 8; i++) if (g_hd[i].out == out) g_hd[i].out = 0;
+    for (int i = 0; i < 8; i++) {
+        if (g_hd[i].out == out) g_hd[i].out = 0;
+        if (screen_cache[i].addr == out) {
+            screen_cache[i].addr = 0;
+            for (int k = 0; k < 2; k++) if (selected_slot[k] == i) selected_slot[k] = -1;
+        }
+    }
     pthread_mutex_unlock(&g_hd_lock);
 }
 /* tela de cima em escala (400*sc x 240*sc, 0x00RRGGBB) a partir do framebuffer em `addr` (240 x 400 na
@@ -2208,6 +2479,19 @@ int pica_gl_hd_screen(uint32_t addr, int width, uint32_t **outp, int *cap, int *
     unsigned long last_seq = seqs[scr]; uint32_t last_addr = addrs[scr];
     *changed = 0;
     pthread_mutex_lock(&g_hd_lock);
+    if (pica_shared_present) {
+        int slot = -1;
+        for (int i = 0; addr && i < 8; i++) if (screen_cache[i].addr == addr) slot = i;
+        if (slot < 0 || screen_cache[slot].seq >= selected_seq[scr]) {
+            selected_slot[scr] = slot;
+            if (slot >= 0) selected_seq[scr] = screen_cache[slot].seq;
+        }
+    }
+    extern volatile int g_captura_pedida;
+    if (!addr || (pica_shared_present && selected_slot[scr] >= 0 && !g_captura_pedida && !ENVC("SHOT_HD"))) {
+        pthread_mutex_unlock(&g_hd_lock);
+        return 0;
+    }
     for (int i = 0; i < 8; i++) {
         HdShot *e = &g_hd[i];
         if (e->out != addr || !e->px || e->w % 240 || e->h % width) continue;

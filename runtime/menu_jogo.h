@@ -13,7 +13,7 @@
 #include "menu_ui.h"
 
 enum { MS_JOGAR, MS_OPCOES, MS_ROM, MS_SAIR, MS_MODS, MS_RESET, MS_CONTROLES };
-enum { OP_VOLUME, OP_RENDER, OP_RES, OP_MODO, OP_FILTRO, OP_TEXTURAS, OP_TELAS, OP_FPS, OP_BOTOES, OP_IDIOMA_UI, OP_IDIOMA, OP_REINICIAR, OP_VOLTAR, OP_N };
+enum { OP_VOLUME, OP_RENDER, OP_RES, OP_MODO, OP_FILTRO, OP_TEXTURAS, OP_TELAS, OP_RATE, OP_FPS, OP_BOTOES, OP_IDIOMA_UI, OP_IDIOMA, OP_REINICIAR, OP_VOLTAR, OP_N };
 static int g_menu_mode, g_menu_on, g_menu_started, g_menu_page, g_menu_sel, g_menu_dirty = 1, g_menu_confirm = -1;
 static float g_menu_fade;                 /* 0..1 */
 static int g_menu_target;                 /* 1 = aparecendo, 0 = sumindo */
@@ -161,6 +161,7 @@ static void menu_load_vals(void) {
     texpack_init(); g_op_val[OP_TEXTURAS] = g_texpack_on != 0;
     g_op_val[OP_MODO] = g_modo_tela < 0 ? 0 : g_modo_tela;
     g_op_val[OP_BOTOES] = g_pad_labels > 0;
+    g_op_val[OP_RATE] = fps_index;
     g_op_val[OP_FPS] = g_mostrar_fps != 0;
     g_op_val[OP_IDIOMA_UI] = ui_lang();
     g_op_val[OP_VOLUME] = g_volume_pct;
@@ -181,7 +182,7 @@ static void som_jogar(void) {
 static void menu_play(int som) { g_menu_target = 0; g_menu_started = 1; g_cart_boost = 1; g_menu_dirty = 1; if (som) som_jogar(); }
 
 static int op_count(int i) {
-    static const int n[OP_N] = { 101, 2, 4, 3, 4, 2, 2, 2, 2, 4, 7, 1, 1 };   /* (volume: 0 a 100%) */
+    static const int n[OP_N] = { 101, 2, 4, 3, 4, 2, 2, SDL_arraysize(fps_choices), 2, 2, 4, 7, 1, 1 };   /* (volume: 0 a 100%) */
     if (i == OP_TEXTURAS) return texpack_init() > 0 ? 2 : 1;   /* (sem pacote na pasta texturas: nada a ligar) */
     return n[i];
 }
@@ -194,6 +195,7 @@ static const char *op_label(int i) {
     case OP_TEXTURAS: return TR("Texturas personalizadas", "Custom textures", "Texturas personalizadas", "カスタムテクスチャ");
     case OP_TELAS: return TR("Telas", "Screens", "Pantallas", "画面");
     case OP_BOTOES: return TR("Botões do controle", "Controller buttons", "Botones del mando", "コントローラーのボタン");
+    case OP_RATE: return "FPS";
     case OP_FPS: return TR("Mostrar FPS", "Show FPS", "Mostrar FPS", "FPSを表示");
     case OP_VOLUME: return TR("Volume do som", "Sound volume", "Volumen del sonido", "音量");
     case OP_IDIOMA_UI: return TR("Idioma do programa", "Program language", "Idioma del programa", "プログラムの言語");
@@ -223,6 +225,7 @@ static const char *op_value(int i, char *buf, int n) {
         snprintf(buf, n, "%d%%", v); return buf;
     case OP_IDIOMA_UI: return k_ui_lang_nome[v & 3];
     case OP_IDIOMA: return k_idioma_nome[ui_lang()][v % 7];
+    case OP_RATE: snprintf(buf, n, "%d", fps_choices[v]); return buf;
     case OP_FPS: return v ? TR("Ligado", "On", "Activado", "オン") : TR("Desligado", "Off", "Desactivado", "オフ");
     }
     return "";
@@ -242,6 +245,12 @@ static void op_change(int i, int d) {
     case OP_TELAS: g_layout = v ? 0 : 1; prefs_save(); break;
     case OP_BOTOES:                                  /* (página Controles) refaz os botões do controle no esquema escolhido */
         g_pad_labels = v; opcoes_set("botoes", v ? "rotulo" : "posicao"); botoes_padrao(); controles_salvar(); break;
+    case OP_RATE:
+        fps_index = v;
+        pica_present_rate(fps_choices[v]);
+        snprintf(num, sizeof num, "%d", fps_choices[v]);
+        opcoes_set("fps", num);
+        break;
     case OP_FPS: g_mostrar_fps = v; opcoes_set("mostrar_fps", v ? "1" : "0"); break;   /* vale na hora */
     case OP_VOLUME: g_volume_pct = v; snprintf(num, sizeof num, "%d", v); opcoes_set("volume", num); break;   /* vale na hora */
     case OP_IDIOMA_UI: g_ui_lang = v; opcoes_set("idioma", k_ui_lang_cod[v]); break;   /* vale na hora (menu, avisos, título) */
@@ -597,11 +606,7 @@ static void menu_build(int W, int H) {
             }
             mu_text(c, FM_ITEM, 46 * s, ML, y, sel ? g_tema.text : mu_rgba(g_tema.dim, 220), 3 * s, t);
             hit_add(ids[k], ML - 40 * s, y - 56 * s, 720 * s, 80 * s);
-<<<<<<< Updated upstream
         }
-=======
-        }
->>>>>>> Stashed changes
     } else if (g_menu_page == 4) {
         int rows[AC_N + 4], n = ctl_rows(rows); char buf[96];
         mu_text(c, FM_PEQ, 28 * s, ML, 515 * s, g_tema.accent, 7 * s, TR("CONTROLES", "CONTROLS", "CONTROLES", "操作設定"));
@@ -794,12 +799,7 @@ static void menu_draw(int ww, int wh) {
         int top = g_menu_started, sw = top ? 400 : 320;
         int h = ww * 240 / sw, y = (wh - h) / 2; SDL_Rect d = { 0, y, ww, h };
         if (h < wh) { int w = wh * sw / 240; d = (SDL_Rect){ (ww - w) / 2, 0, w, wh }; }
-        SDL_Texture *t = top ? ((g_htex && g_hd_ready && g_hd_sc >= 1) ? g_htex : g_tex)
-                             : ((g_hbtex && g_hb_ready && g_hb_sc > 1) ? g_hbtex : g_tex);
-        SDL_Rect src = top ? (SDL_Rect){ 0, 0, 400, 240 } : (SDL_Rect){ 40, 240, 320, 240 };
-        SDL_SetTextureBlendMode(t, ba >= 255 ? SDL_BLENDMODE_NONE : SDL_BLENDMODE_BLEND); SDL_SetTextureAlphaMod(t, (Uint8)ba);
-        SDL_RenderCopy(g_ren, t, t == g_tex ? &src : NULL, &d);
-        SDL_SetTextureAlphaMod(t, 255); SDL_SetTextureBlendMode(t, SDL_BLENDMODE_NONE);
+        draw_screen(!top, &d, (Uint8)ba);
     }
     menu_build(ww, wh);
     if (g_ui_tex) { SDL_SetTextureColorMod(g_ui_tex, (Uint8)a, (Uint8)a, (Uint8)a); SDL_SetTextureAlphaMod(g_ui_tex, (Uint8)a); SDL_RenderCopy(g_ren, g_ui_tex, NULL, &full); }

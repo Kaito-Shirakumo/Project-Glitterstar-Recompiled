@@ -164,12 +164,16 @@ static void vblank(void) {
                         g_kwake_max / 1e6, (unsigned long)g_kwake_n2, g_kper_n ? g_kper_sum / 1e6 / g_kper_n : 0.0, g_kper_max / 1e6,
                         g_kq_n ? g_kq_sum / 1e6 / g_kq_n : 0.0, g_kq_max / 1e6, (unsigned long)g_kboost);
                 g_kboost = 0; g_kwake_max = g_kwake_n2 = g_kper_sum = g_kper_n = g_kper_max = g_kq_sum = g_kq_n = g_kq_max = 0; }
-              { extern int g_fps60; extern long g_interp_stats[4], g_q60_stats[3], g_q60_bad, g_q60_suspect;
+              { extern int g_fps60; extern long g_interp_stats[4], g_q60_bad, g_q60_suspect;
+                extern void pica_gl_q60_counts(long counts[4]);
+                extern void pica_gl_log_readbacks(void);
                 if (g_fps60 > 0) {
-                    fprintf(stderr, "[60fps] quadros intermediários: %ld feitos, %ld sem quadro anterior, %ld cena nova (sem mistura) | mostradas: %ld intermediárias, %ld reais, %ld puladas, %ld descartadas, %ld com composição por cópias | tempo %.1f%%\n",
-                            g_interp_stats[0], g_interp_stats[1], g_interp_stats[2], g_q60_stats[0], g_q60_stats[1], g_q60_stats[2], g_q60_bad, g_q60_suspect, g_prof_ns[6] / 1e7 / span);
+                    long counts[4]; pica_gl_q60_counts(counts);
+                    fprintf(stderr, "[60fps] quadros intermediários: %ld feitos, %ld sem quadro anterior, %ld cena nova (sem mistura) | mostradas: %ld intermediárias, %ld reais, %ld puladas, %ld descartadas, %ld sem intermediária por cópias | das intermediárias mostradas, %ld por mistura na GPU | tempo %.1f%%\n",
+                            g_interp_stats[0], g_interp_stats[1], g_interp_stats[2], counts[0], counts[1], counts[2], g_q60_bad, g_q60_suspect, counts[3], g_prof_ns[6] / 1e7 / span);
+                    pica_gl_log_readbacks();
                     g_q60_bad = 0; g_q60_suspect = 0;
-                    memset(g_interp_stats, 0, sizeof g_interp_stats); memset(g_q60_stats, 0, sizeof g_q60_stats);
+                    memset(g_interp_stats, 0, sizeof g_interp_stats);
                 } }
               vb0 = g_gsp_frames; tf0 = tf; memset((void *)g_pace, 0, sizeof g_pace); g_phase_sum = 0; g_phase_n = 0;
               g_gq_wait_sum = g_gq_wait_max = g_gq_run_sum = g_gq_run_max = 0; g_gq_lists = 0; } }
@@ -241,11 +245,11 @@ static void present(void) {
                        if (o) { fprintf(o, "P6\n%d %d\n255\n", 400 * sc, 240 * sc);
                                 for (long i = 0; i < 400L * sc * 240 * sc; i++) { uint8_t c[3] = { (uint8_t)(hd[i] >> 16), (uint8_t)(hd[i] >> 8), (uint8_t)hd[i] }; fwrite(c, 1, 3, o); }
                                 fclose(o); } } }
-        else sc = g_fb[0].left ? pica_gl_hd_screen(g_fb[0].left, 400, &hd, &cap, &changed) : 0;
+        else sc = pica_gl_hd_screen(g_fb[0].left, 400, &hd, &cap, &changed);
         if (changed || sc != last_sc) display_frame_hd(sc ? hd : NULL, sc);   /* só quando a imagem muda */
         last_sc = sc;
         { static uint32_t *hdb; static int capb, last_scb; int chb = 0;   /* tela de baixo em escala */
-          int scb = g_fb[1].left ? pica_gl_hd_screen(g_fb[1].left, 320, &hdb, &capb, &chb) : 0;
+          int scb = pica_gl_hd_screen(g_fb[1].left, 320, &hdb, &capb, &chb);
           if (chb || scb != last_scb) display_frame_hd_bot(scb ? hdb : NULL, scb);
           last_scb = scb;
           { extern void captura_quadro(const uint32_t *, int, const uint32_t *, int, const uint32_t *, const uint32_t *);
@@ -319,8 +323,6 @@ static void display_transfer(uint32_t in, uint32_t out, uint32_t in_dim, uint32_
       if (r & 1) return; }                           /* a GPU escreve a memória da tela quando terminar o quadro */
     pica_gpu_flush(in, (uint32_t)(iw * ih * ibpp));
     pica_gpu_will_write(out, (uint32_t)(ow * oh * obpp));
-<<<<<<< Updated upstream
-=======
     /* RGBA8 captures are later sampled as textures, including their alpha.
      * For an overlapping reduction, finish reading the source before publishing
      * the smaller tiled image. Morton order is not scanline order. */
@@ -346,7 +348,6 @@ static void display_transfer(uint32_t in, uint32_t out, uint32_t in_dim, uint32_
         }
         if (alias) { memcpy(g_mem + out, dst, len); free(dst); }
     } else
->>>>>>> Stashed changes
     for (int y = 0; y < oh && y < ih; y++)
         for (int x = 0; x < ow && x < iw; x++) {
             int sx = scale ? x * 2 : x, sy = scale == 2 ? y * 2 : y;
@@ -376,11 +377,8 @@ static void texture_copy(uint32_t in, uint32_t out, uint32_t size, uint32_t in_g
     uint32_t iw = (in_gap_w & 0xFFFF) * 16, ig = (in_gap_w >> 16) * 16;
     uint32_t ow = (out_gap_w & 0xFFFF) * 16, og = (out_gap_w >> 16) * 16;
     uint32_t ispan = iw ? (size + iw - 1) / iw * (iw + ig) : size, ospan = ow ? (size + ow - 1) / ow * (ow + og) : size;
-<<<<<<< Updated upstream
-=======
     { extern int pica_gpu_texture_copy(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);
       if (pica_gpu_texture_copy(in, out, size, in_gap_w, out_gap_w)) return; }
->>>>>>> Stashed changes
     pica_gpu_flush(in, ispan);
     pica_gpu_will_write(out, ospan);
     if (!iw || !ow) { memmove(g_mem + out, g_mem + in, size); pica_gpu_written(out, ospan); return; }

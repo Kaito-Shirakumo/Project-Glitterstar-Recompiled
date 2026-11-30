@@ -103,7 +103,8 @@ static int supported(int s) {
     }
 }
 static int lut_enabled(int s) {
-    static const int dis_bit[] = { 16, 17, -1, 19, 20, 21, 22 };
+    /* CONFIG1 bits 20..22 are R,G,B; the LUT sampler IDs run B,G,R. */
+    static const int dis_bit[] = { 16, 17, -1, 19, 22, 21, 20 };
     if (s == S_SP) return 1;
     return !((g_cfg1 >> dis_bit[s]) & 1) && supported(s);
 }

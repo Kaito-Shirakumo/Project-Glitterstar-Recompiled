@@ -36,6 +36,7 @@ for sname, a in symbols.items():
         (thumb_set if a & 1 else arm_set).add(a & ~1)
 # sementes extras registradas pelo runtime (alvos indiretos que a análise estática não achou)
 for extra in (os.path.join(outdir, 'extra_funcs.txt'),
+              os.path.join(os.path.dirname(__file__), f'extra_funcs_{os.path.basename(os.path.abspath(outdir))}.txt'),
               os.path.join(os.path.dirname(os.path.abspath(__file__)), 'extra_funcs_conhecidas.txt')):
     if not os.path.exists(extra): continue
     for l in open(extra):
