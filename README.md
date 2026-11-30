@@ -1,4 +1,4 @@
-# Project Glitterstar (v0.6-beta.1)
+# Project Glitterstar (v0.6-beta.2)
 
 **Paper Mario: Sticker Star (PMSS Recompiled)** — An experimental native PC port (static recompilation) of *Paper Mario: Sticker Star* for Windows, built out of boredom in my free time.
 
@@ -13,7 +13,8 @@ Since this was made just for fun as a hobby experiment, everyone is more than we
 ## Features
 
 * **Standalone Fullscreen Launcher (`Project Glitterstar.exe`):** Launches directly into the built-in fullscreen menu (`PMSS Recompiled`) with language selection, drag-and-drop `.cci`/`.3ds` ROM setup, and a live compilation progress bar.
-* **True 1080p / 1440p / 4K Internal Resolution Scaling:** Upscaled 3D rendering (`5x` 1080p, `6x` 1440p, `9x` 4K) via the PICA200 OpenGL render-target & `GX_DisplayTransfer` pipeline.
+* **True 1080p / 1440p / 4K Zero-Copy Scaling:** Upscaled 3D rendering (`5x` 1080p, `6x` 1440p, `9x` 4K) via a zero-copy PICA200 OpenGL presentation pipeline with smooth **30 FPS** across 1440p and 4K.
+* **Experimental 60 FPS Mode (`30` / `60` FPS Selector):** Optional GPU motion-interpolated 60 FPS mode in the in-game settings while keeping gameplay locked to normal 1x speed. *(1440p @ 30 FPS is recommended for the smoothest overall experience).*
 * **Custom Controller Support (PS5 DualSense / XInput):**
   * `L2 / R2`: Mapped to 3DS `L` and `R` shoulder buttons.
   * `Right Analog Stick`: Moves the touchscreen crosshair cursor.
@@ -22,11 +23,13 @@ Since this was made just for fun as a hobby experiment, everyone is more than we
   * `R3`: Toggles 2x fast-forward speed.
 * **Gameplay & Graphics Fixes:** Fixed the 0 FPS softlock when receiving the Sticker Album, the crash when Paperizing (`Y` button), and the PICA200 TEV combiner cyan/green discoloration during sticker peeling.
 
-## Known Issues (v0.6-beta.1)
+## Known Issues (v0.6-beta.2)
 
+* **Experimental 60 FPS Mode Drops:** In the experimental 60 FPS mode, brief frame drops (down to ~40–55 FPS) can still occur during heavy boss particle effects or shiny Royal Sticker cutscenes. Playing at **30 FPS** (1440p or 4K) avoids these drops completely.
 * **Pale "Thing" Stickers:** Certain Thing stickers (such as the Scissors) may appear slightly washed out on the bottom touchscreen.
-* **Platform Support:** Currently tested and built for Windows x64 only.
+* **Platform Support:** Currently Windows x64 only. A **Linux Desktop `.AppImage`** (with a graphical launcher for Linux & SteamOS Gaming Mode) is planned for the future, though it may take some time.
 * **ROM Requirement:** Keep your decrypted `.cci`/`.3ds` ROM file at its selected location, as the game streams its RomFS assets directly from it.
+
 ## Tested On (Developer System Specs)
 
 * **OS:** Windows 11 (64-bit)
