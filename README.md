@@ -27,3 +27,9 @@ Since this was made just for fun as a hobby experiment, everyone is more than we
 * **Pale "Thing" Stickers:** Certain Thing stickers (such as the Scissors) may appear slightly washed out on the bottom touchscreen.
 * **Platform Support:** Currently tested and built for Windows x64 only.
 * **ROM Requirement:** Keep your decrypted `.cci`/`.3ds` ROM file at its selected location, as the game streams its RomFS assets directly from it.
+## Tested On (Developer System Specs)
+
+* **OS:** Windows 11 (64-bit)
+* **CPU:** AMD Ryzen 9 7950X3D
+* **RAM:** 32 GB Corsair Vengeance DDR5-6000 MT/s
+* **GPU:** AMD Radeon RX 9070 XT
