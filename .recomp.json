@@ -1,0 +1,11 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Paper Mario: Sticker Star",
+  "wikidata": "Q764736",
+  "system": "3DS",
+  "type": "recomp",
+  "status": "playable",
+  "targets": ["Windows"],
+  "maintainers": ["Kaito-Shirakumo"],
+  "notes": "Experimental static recompilation port created in spare time with ChatGPT Codex."
+}
