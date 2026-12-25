@@ -16,7 +16,8 @@
   "prepare": {
     "program": ["Project Glitterstar.exe"],
     "args": ["--prepare", "--game={input:game}"],
-    "label": "Builds the game from your copy. The first time takes 10 to 40 minutes."
+    "label": "Builds the game from your copy. The first time takes 10 to 40 minutes.",
+    "done": ["{data}/jogos/00040000000a5f00/preparado.json"]
   },
   "start": {
     "program": ["Project Glitterstar.exe"],
@@ -169,7 +170,6 @@
     "textures": [{ "path": "{data}/texturas" }],
     "screenshots": [{ "path": "{data}/capturas" }]
   },
-  "mods": { "stores": { "gamebanana": 6571 }, "loader": "folder", "starts_with": ["romfs", "luma", "00040000000A5F00"] },
   "actions": [
     { "id": "mods", "label": "Open Mods Folder", "help": "Turn each mod on in the game's own menu (Esc).", "open": "mods" },
     { "id": "textures", "label": "Open Textures Folder", "open": "textures" },
