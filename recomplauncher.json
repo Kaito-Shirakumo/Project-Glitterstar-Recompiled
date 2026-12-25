@@ -1,0 +1,187 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Project Glitterstar",
+  "repo": "Kaito-Shirakumo/Project-Glitterstar-Recompiled",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your European Paper Mario: Sticker Star copy, decrypted (.3ds, .cci or .cxi)",
+      "help": "Keep the file where it is after setup: the game reads it while you play.",
+      "role": "game",
+      "formats": [{ "type": "file", "extensions": ["3ds", "cci", "cxi"] }],
+      "check": { "ids": ["00040000000A5F00"] }
+    }
+  ],
+  "prepare": {
+    "program": ["Project Glitterstar.exe"],
+    "args": ["--prepare", "--game={input:game}"],
+    "label": "Builds the game from your copy. The first time takes 10 to 40 minutes."
+  },
+  "start": {
+    "program": ["Project Glitterstar.exe"],
+    "args": ["--game={input:game}"]
+  },
+  "saves": ["{data}/jogos/00040000000a5f00/save"],
+  "config": [
+    {
+      "id": "main",
+      "format": "ini",
+      "file": [{ "path": "{data}/opcoes.txt" }],
+      "ensure": {
+        "render": "opengl",
+        "resolucao": "1",
+        "filtro": "0",
+        "botoes": "posicao"
+      }
+    }
+  ],
+  "settings": [
+    {
+      "id": "display_mode",
+      "label": "Display Mode",
+      "group": "Screen",
+      "choices": [
+        { "label": "Windowed", "set": { "modo_tela": "janela" } },
+        { "label": "Borderless window", "set": { "modo_tela": "sem_bordas" } },
+        { "label": "Fullscreen", "set": { "modo_tela": "tela_cheia" } }
+      ],
+      "defaults": { "modo_tela": "sem_bordas" }
+    },
+    {
+      "id": "resolution",
+      "label": "Internal Resolution",
+      "group": "Screen",
+      "help": "What the top screen is drawn at. Native is the console's own.",
+      "choices": [
+        { "label": "Native (400×240)", "set": { "resolucao": "1" } },
+        { "label": "1080p (2000×1200)", "set": { "resolucao": "5" } },
+        { "label": "1440p (2400×1440)", "set": { "resolucao": "6" } },
+        { "label": "4K (3600×2160)", "set": { "resolucao": "9" } }
+      ],
+      "defaults": { "resolucao": "1" }
+    },
+    {
+      "id": "frame_rate",
+      "label": "Frame Rate",
+      "group": "Screen",
+      "help": "60 FPS is experimental: it adds in-between frames, and the game keeps its normal speed.",
+      "choices": [
+        { "label": "30 FPS", "set": { "fps": "30" } },
+        { "label": "60 FPS (experimental)", "set": { "fps": "60" } }
+      ],
+      "defaults": { "fps": "30" }
+    },
+    {
+      "id": "renderer",
+      "label": "Renderer",
+      "group": "Screen",
+      "choices": [
+        { "label": "OpenGL", "set": { "render": "opengl" } },
+        { "label": "Vulkan", "set": { "render": "vulkan" } }
+      ],
+      "defaults": { "render": "opengl" }
+    },
+    {
+      "id": "texture_filter",
+      "label": "Texture Filter",
+      "group": "Screen",
+      "choices": [
+        { "label": "Original", "set": { "filtro": "0" } },
+        { "label": "Smooth", "set": { "filtro": "1" } },
+        { "label": "Anisotropic 16x", "set": { "filtro": "2" } },
+        { "label": "Bicubic", "set": { "filtro": "3" } }
+      ],
+      "defaults": { "filtro": "0" }
+    },
+    {
+      "id": "custom_textures",
+      "label": "Custom Textures",
+      "group": "Screen",
+      "help": "Uses the texture pack you put in the textures folder.",
+      "choices": [
+        { "label": "On", "set": { "texturas": "1" } },
+        { "label": "Off", "set": { "texturas": "0" } }
+      ],
+      "defaults": { "texturas": "1" }
+    },
+    {
+      "id": "show_fps",
+      "label": "Show FPS",
+      "group": "Screen",
+      "choices": [
+        { "label": "Off", "set": { "mostrar_fps": "0" } },
+        { "label": "On", "set": { "mostrar_fps": "1" } }
+      ],
+      "defaults": { "mostrar_fps": "0" }
+    },
+    {
+      "id": "volume",
+      "label": "Sound Volume",
+      "group": "Sound",
+      "slider": { "key": "volume", "min": 0, "max": 100, "step": 5, "format": "%.0f" },
+      "defaults": { "volume": "100" }
+    },
+    {
+      "id": "fast_forward",
+      "label": "Fast-Forward Speed",
+      "group": "Controls",
+      "help": "How fast the game runs while fast-forward is on.",
+      "choices": [
+        { "label": "2x", "set": { "acelerar": "2" } },
+        { "label": "3x", "set": { "acelerar": "3" } },
+        { "label": "4x", "set": { "acelerar": "4" } }
+      ],
+      "defaults": { "acelerar": "2" }
+    },
+    {
+      "id": "game_language",
+      "label": "Game Language",
+      "group": "Language",
+      "choices": [
+        { "label": "Not set", "set": { "idioma_jogo": "" } },
+        { "label": "English", "set": { "idioma_jogo": "en" } },
+        { "label": "Spanish", "set": { "idioma_jogo": "es" } },
+        { "label": "French", "set": { "idioma_jogo": "fr" } },
+        { "label": "German", "set": { "idioma_jogo": "de" } },
+        { "label": "Italian", "set": { "idioma_jogo": "it" } }
+      ],
+      "defaults": { "idioma_jogo": "" }
+    },
+    {
+      "id": "menu_language",
+      "label": "Menu Language",
+      "group": "Language",
+      "help": "The language of the menu that opens with Esc.",
+      "choices": [
+        { "label": "Same as Windows", "set": { "idioma": "" } },
+        { "label": "English", "set": { "idioma": "en" } },
+        { "label": "Portuguese", "set": { "idioma": "pt" } },
+        { "label": "Spanish", "set": { "idioma": "es" } },
+        { "label": "Japanese", "set": { "idioma": "ja" } }
+      ],
+      "defaults": { "idioma": "" }
+    }
+  ],
+  "folders": {
+    "logs": [{ "path": "{data}/logs" }],
+    "mods": [{ "path": "{data}/mods" }],
+    "textures": [{ "path": "{data}/texturas" }],
+    "screenshots": [{ "path": "{data}/capturas" }]
+  },
+  "mods": { "stores": { "gamebanana": 6571 }, "loader": "folder", "starts_with": ["romfs", "luma", "00040000000A5F00"] },
+  "actions": [
+    { "id": "mods", "label": "Open Mods Folder", "help": "Turn each mod on in the game's own menu (Esc).", "open": "mods" },
+    { "id": "textures", "label": "Open Textures Folder", "open": "textures" },
+    { "id": "screenshots", "label": "Open Screenshots Folder", "help": "F12 takes a screenshot while you play.", "open": "screenshots" }
+  ],
+  "looks": { "graphics_key": "render" },
+  "system": {
+    "windows": { "graphics": { "opengl": "3.3" } }
+  },
+  "exit_codes": {
+    "78": "To play with another copy, pick it on the game's page.",
+    "81": "The game isn't built from this copy yet. Set it up again on the game's page.",
+    "82": "The game is already open or being set up. Close it and try again."
+  }
+}
