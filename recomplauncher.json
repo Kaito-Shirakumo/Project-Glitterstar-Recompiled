@@ -21,7 +21,8 @@
   },
   "start": {
     "program": ["Project Glitterstar.exe"],
-    "args": ["--game={input:game}"]
+    "args": ["--game={input:game}"],
+    "opens": "game"
   },
   "saves": ["{data}/jogos/00040000000a5f00/save"],
   "config": [
@@ -177,7 +178,7 @@
   ],
   "looks": { "graphics_key": "render" },
   "system": {
-    "windows": { "graphics": { "opengl": "3.3" } }
+    "windows": { "graphics": { "opengl": "3.3" }, "minimum": { "os": "Windows x64" } }
   },
   "exit_codes": {
     "78": "To play with another copy, pick it on the game's page.",
