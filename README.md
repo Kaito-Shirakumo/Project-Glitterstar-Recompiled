@@ -23,6 +23,10 @@ Since this was made just for fun as a hobby experiment, everyone is more than we
   * `R3`: Toggles 2x fast-forward speed.
 * **Gameplay & Graphics Fixes:** Fixed the 0 FPS softlock when receiving the Sticker Album, the crash when Paperizing (`Y` button), and the PICA200 TEV combiner cyan/green discoloration during sticker peeling.
 
+## Setup Without a Window
+
+`"Project Glitterstar.exe" --prepare --game=<path>` builds the game from your copy without opening the launcher and prints `progress <0-1> <text>` lines. `--game=<path>` alone starts a game that is already built, without the menu; press `Esc` in the game to open it. When `RECOMPLAUNCHER_DATA` names a folder, everything the game writes goes there: `jogos/`, `opcoes.txt`, `mods/`, `texturas/`, `capturas/` and the logs.
+
 ## Known Issues (v0.6-beta.2)
 
 * **Experimental 60 FPS Mode Drops:** In the experimental 60 FPS mode, brief frame drops (down to ~40–55 FPS) can still occur during heavy boss particle effects or shiny Royal Sticker cutscenes. Playing at **30 FPS** (1440p or 4K) avoids these drops completely.
