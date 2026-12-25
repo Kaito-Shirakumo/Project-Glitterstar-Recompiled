@@ -1,5 +1,7 @@
 # Project Glitterstar (v0.6-beta.2)
 
+<a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+
 **Paper Mario: Sticker Star (PMSS Recompiled)** — An experimental native PC port (static recompilation) of *Paper Mario: Sticker Star* for Windows, built out of boredom in my free time.
 
 ## About This Project
@@ -22,6 +24,10 @@ Since this was made just for fun as a hobby experiment, everyone is more than we
   * `L3`: Toggles touchscreen overlay visibility.
   * `R3`: Toggles 2x fast-forward speed.
 * **Gameplay & Graphics Fixes:** Fixed the 0 FPS softlock when receiving the Sticker Album, the crash when Paperizing (`Y` button), and the PICA200 TEV combiner cyan/green discoloration during sticker peeling.
+
+## Setup Without a Window
+
+`"Project Glitterstar.exe" --prepare --game=<path>` builds the game from your copy without opening the launcher and prints `progress <0-1> <text>` lines. `--game=<path>` alone starts a game that is already built, without the menu; press `Esc` in the game to open it. When `RECOMPLAUNCHER_DATA` names a folder, everything the game writes goes there: `jogos/`, `opcoes.txt`, `mods/`, `texturas/`, `capturas/` and the logs.
 
 ## Known Issues (v0.6-beta.2)
 
