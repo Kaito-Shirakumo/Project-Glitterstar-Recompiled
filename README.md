@@ -1,5 +1,7 @@
 # Project Glitterstar (v0.6-beta.2)
 
+<a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+
 **Paper Mario: Sticker Star (PMSS Recompiled)** — An experimental native PC port (static recompilation) of *Paper Mario: Sticker Star* for Windows, built out of boredom in my free time.
 
 ## About This Project
